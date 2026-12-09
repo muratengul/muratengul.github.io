@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCADA haberleşme arızası giderme botu</title>
+<meta name="description" content="Güneş enerji santralleri için SCADA haberleşme arızası giderme botu. Teams üzerinden çalışan n8n workflow template.">
+<meta name="theme-color" content="#0a0c14">
+<style>
+:root{
+  --bg:#0a0c14; --panel:#11141f; --panel2:#161a28; --line:#232840; --text:#e8eaf5; --muted:#8e94b3;
+  --a1:#6d7cff; --a2:#4aa3ff; --ok:#3ecf8e;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.6;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(900px 500px at 80% -10%,rgba(109,124,255,.16),transparent 60%),radial-gradient(700px 420px at -10% 10%,rgba(74,163,255,.10),transparent 60%);
+  background-repeat:no-repeat}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:16px 0}
+nav a.back{color:var(--muted);font-size:14px;transition:color .2s}
+nav a.back:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:12px;font-weight:600;font-size:14.5px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;font-family:inherit;transition:transform .15s,border-color .2s,background .2s}
+.btn:hover{transform:translateY(-1px);border-color:#3a4170}
+.btn.primary{background:linear-gradient(135deg,var(--a1),var(--a2));border:0;color:#fff;box-shadow:0 8px 28px -8px rgba(109,124,255,.7)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.sm{padding:8px 14px;font-size:13px;border-radius:10px}
+.btn svg{width:16px;height:16px}
+
+/* hero */
+.hero{padding:28px 0 20px;max-width:820px}
+.eyebrow{display:inline-block;font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--a2);margin-bottom:18px}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.1;letter-spacing:-.02em;font-weight:750}
+h1 em{font-style:normal;background:linear-gradient(120deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{margin-top:14px;font-size:17px;color:var(--muted);max-width:620px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chip{font-size:12.5px;color:var(--muted);border:1px solid var(--line);background:rgba(17,20,31,.7);padding:5px 12px;border-radius:999px}
+
+/* canvas */
+section{padding:28px 0}
+h2{font-size:clamp(24px,3.2vw,32px);letter-spacing:-.01em;font-weight:700;margin-bottom:8px}
+.sub{color:var(--muted);margin-bottom:16px;max-width:640px}
+.canvas-card{border:1px solid var(--line);border-radius:20px;background:var(--panel);overflow:hidden;box-shadow:0 30px 80px -40px rgba(0,0,0,.9)}
+.canvas-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.dots{display:flex;gap:7px}.dots i{width:11px;height:11px;border-radius:50%;background:#2b3050;display:block}
+.canvas-title{font-size:13px;color:var(--muted);font-family:var(--mono);flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.canvas-actions{display:flex;gap:8px;align-items:center}
+.canvas-body{padding:0;position:relative}
+.canvas-body{background-color:#0d0f19;background-image:radial-gradient(rgba(140,150,200,.16) 1px,transparent 1px);background-size:22px 22px;height:clamp(400px,32vw,500px);overflow:hidden;touch-action:pan-y}
+.wfsvg{display:block;cursor:grab;user-select:none;-webkit-user-select:none}
+.wfsvg.grab{cursor:grabbing}
+.wfnode{cursor:pointer}
+.wfnode .tile{transition:stroke .15s}
+.wfnode:hover .tile,.wfnode.on .tile{stroke:#6d7cff}
+.zoomtools{display:flex;gap:6px;margin-right:4px}
+.zoomtools button{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:17px;cursor:pointer;font-family:inherit;line-height:1}
+.zoomtools button:hover{border-color:#3a4170}
+.wfhint{position:absolute;right:14px;bottom:16px;font-size:12px;color:#6b7194;pointer-events:none}
+.wfinfo{position:absolute;right:14px;top:14px;width:min(380px,calc(100% - 28px));max-height:calc(100% - 28px);overflow:auto;background:rgba(17,20,31,.96);border:1px solid var(--line);border-radius:14px;padding:14px;z-index:3;box-shadow:0 20px 50px -20px #000}
+.wfi-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wfi-h b{font-size:15px}.wfi-h span{font-size:11.5px;color:var(--muted);font-family:var(--mono);flex:1}
+.wfi-h button{border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
+.wfinfo pre{margin-top:10px;font:12px/1.5 var(--mono);color:#c8cdf5;white-space:pre-wrap;word-break:break-word;background:#0d0f19;border:1px solid var(--line);border-radius:10px;padding:10px;max-height:260px;overflow:auto}
+.canvas-fallback{padding:14px 18px;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+#canvas .canvas-card{width:min(1400px,calc(100vw - 48px));position:relative;left:50%;transform:translateX(-50%)}
+.canvas-card.full{position:fixed!important;inset:0;left:0!important;width:auto!important;transform:none!important;z-index:100;border-radius:0;display:flex;flex-direction:column}
+.canvas-card.full .canvas-body{flex:1;min-height:0;height:auto}
+body.lock{overflow:hidden}
+
+/* steps */
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
+.step b{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:rgba(109,124,255,.14);color:var(--a1);font-size:15px;margin-bottom:14px}
+.step h3{font-size:16.5px;margin-bottom:6px}
+.step p{font-size:14.5px;color:var(--muted)}
+
+/* phones */
+.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;justify-items:center}
+.phone{width:100%;max-width:290px;aspect-ratio:9/19;border-radius:42px;padding:9px;background:linear-gradient(160deg,#2a2f4a,#14172a);box-shadow:0 30px 70px -30px #000,inset 0 0 0 1px #3a4170;position:relative}
+.screen{height:100%;border-radius:34px;overflow:hidden;background:#0f111b;display:flex;flex-direction:column;position:relative}
+.notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:36%;height:22px;background:#05060a;border-radius:14px;z-index:3}
+.status{display:flex;justify-content:space-between;padding:12px 24px 6px;font-size:12px;font-weight:600;color:#dfe3f5}
+.chead{display:flex;align-items:center;gap:10px;padding:8px 14px 10px;border-bottom:1px solid #1d2136}
+.av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--a1),var(--a2));display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+.chead span{font-size:13.5px;font-weight:600}.chead small{display:block;font-size:10.5px;color:var(--muted);font-weight:400}
+.msgs{flex:1;padding:12px 11px;display:flex;flex-direction:column;gap:9px;overflow:hidden}
+.m{max-width:86%;padding:8px 11px;border-radius:14px;font-size:12px;line-height:1.45;white-space:pre-line}
+.m.u{align-self:flex-end;background:linear-gradient(135deg,#5865f2,#4b7bf0);color:#fff;border-bottom-right-radius:4px}
+.m.b{align-self:flex-start;background:#1a1e30;color:#e2e5f5;border-bottom-left-radius:4px}
+.inputbar{margin:8px 11px 14px;padding:9px 13px;border:1px solid #232840;border-radius:999px;font-size:11.5px;color:#6b7194}
+
+.chain{display:flex;align-items:stretch;gap:10px}
+.chain i{align-self:center;color:var(--a1);font-style:normal;font-size:20px}
+.link{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.link .lay{display:inline-block;font:600 11.5px var(--mono);color:var(--a2);background:rgba(74,163,255,.12);padding:2px 8px;border-radius:6px;margin-bottom:8px}
+.link b{display:block;font-size:15px;margin-bottom:4px}
+.link p{font-size:13.5px;color:var(--muted);line-height:1.5}
+.note2{margin:16px 0 26px;font-size:14px;color:var(--muted);max-width:860px}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.tbl table{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+.tbl th{text-align:left;padding:12px 16px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);font-weight:600}
+.tbl td{padding:12px 16px;border-bottom:1px solid #1a1e30;vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td:first-child{color:var(--text)}.tbl td:nth-child(2){color:var(--muted)}.tbl td:nth-child(3){color:#b9c1ff}
+@media(max-width:960px){.chain{flex-direction:column}.chain i{transform:rotate(90deg)}}
+/* setup */
+.setup{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.setup .step{display:flex;gap:16px}
+.setup .step b{flex:none;margin:0}
+.note{margin-top:0;font-size:13.5px;color:var(--muted);border-left:2px solid var(--a1);padding:4px 0 4px 14px}
+code{font-family:var(--mono);font-size:.88em;background:#171b2e;border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:#c8cdf5}
+
+/* contact */
+.contact{margin:10px 0 30px;border:1px solid var(--line);border-radius:18px;padding:24px 28px;background:linear-gradient(135deg,rgba(109,124,255,.14),rgba(74,163,255,.06));display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.contact h2{margin:0 0 4px}.contact p{color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media(max-width:960px){.grid4{grid-template-columns:1fr 1fr}.phones{grid-template-columns:1fr;gap:34px}.setup{grid-template-columns:1fr}}
+@media(max-width:560px){.grid4{grid-template-columns:1fr}.contact{padding:26px}.canvas-title{display:none}}
+
+.wrap{max-width:1560px;padding:0 48px}
+.hero{max-width:none;display:grid;grid-template-columns:1.25fr .75fr;gap:40px;align-items:center;padding:20px 0 10px}
+.heroph{display:flex;justify-content:center}
+.heroph .phone{max-width:310px}
+.phones{grid-template-columns:repeat(3,minmax(0,290px));justify-content:center;gap:48px}
+.canvas-card{background:#1a2038;border:1px solid #4a5390;box-shadow:0 0 0 1px rgba(109,124,255,.25),0 30px 90px -30px rgba(109,124,255,.45)}
+.canvas-bar{background:#212849}
+.canvas-body{background-color:#121731;background-image:radial-gradient(rgba(150,165,230,.28) 1px,transparent 1px)}
+#canvas .canvas-card{width:100%;left:0;transform:none}
+.badge{font:600 11px var(--mono);color:#fff;background:linear-gradient(135deg,var(--a1),var(--a2));padding:3px 9px;border-radius:6px;letter-spacing:.04em}
+@media(max-width:960px){.wrap{padding:0 20px}.hero{grid-template-columns:1fr}.phones{grid-template-columns:1fr;justify-items:center}}
+
+.arch{display:flex;align-items:stretch;gap:10px;background:#141a30;border:1px solid #3a4170;border-radius:18px;padding:22px}
+.arch .ar{align-self:center;color:var(--a1);font-style:normal;font-size:20px}
+.an{flex:1;background:#1a2038;border:1px solid #2c3354;border-radius:14px;padding:16px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.an .lg{margin-bottom:4px}
+.an b{font-size:15px}.an span{font-size:13px;color:var(--muted);line-height:1.45}
+.stack{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+.stl{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+.tc{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--text);border:1px solid var(--line);background:rgba(17,20,31,.8);padding:6px 12px 6px 9px;border-radius:999px}
+@media(max-width:1100px){.arch{flex-direction:column}.arch .ar{transform:rotate(90deg)}}
+.navl{display:flex;gap:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <span class="back">vlan.space</span>
+    <span class="navl"><a class="btn sm" href="https://www.linkedin.com/in/murat-eng%C3%BCl-99502a217/" target="_blank" rel="noopener">LinkedIn</a><a class="btn sm" href="https://github.com/muratengul" target="_blank" rel="noopener">GitHub</a></span>
+  </nav>
+
+  <header class="hero"><div class="herotext">
+    <span class="eyebrow">n8n · SCADA · Microsoft Teams</span>
+    <h1>Güneş enerji santralleri için SCADA haberleşme arızası giderme botu</h1>
+    <p class="lead">Teknisyen arızalı cihazı Teams'te sorar. Bot haberleşme zincirini sırayla kontrol eder, arızanın yerini ve yapılacak işlemi yazar.</p>
+    <div class="cta">
+      <a class="btn primary" href="scada-assistant-template_v2.json" download>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/></svg>
+        Şablonu indir
+      </a>
+      <a class="btn" href="#canvas">Akışı incele</a>
+    </div>
+</div><div class="heroph"><div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="chead"><div class="av">SB</div><span>SCADA-BOT<small>Bot</small></span></div>
+        <div class="msgs">
+          <div class="m u">ges1 tüm cihazları kontrol et</div>
+          <div class="m b">🔎 GES-1 güvenlik ağı kontrolü: modem ile bağlantı kuruldu, 60 cihazdan 41 tanesi yanıt veriyor.
+❌ Dağıtıcı anten (AP) yanıt vermiyor: Ubnt AP 06 (10.20.1.26). Bu antene bağlı alıcı antenler, kameralar ve tel çitler etkilenir. Önce antenin PoE adaptörünü/enerjisini ve modeme giden kabloyu kontrol edin.
+⚠️ Ayrıca yanıt vermeyen alıcı antenler: Ubnt Station 17, Station 18, Station 19.
+Bunların bir kısmı yukarıdaki anten sorununun sonucu olabilir; önce antenleri çözün.</div>
+        </div>
+        <div class="inputbar">Mesaj yazın</div></div></div></div></header>
+
+  <section id="canvas">
+    <h2>Workflow template</h2>
+    <p class="sub">Akışın tuvali. Sürükleyerek gezebilir, düğümlere tıklayıp ayrıntılarını görebilirsiniz.</p>
+    <div class="canvas-card" id="card">
+      <div class="canvas-bar">
+        <div class="dots"><span class="badge">n8n</span></div>
+        <div class="canvas-title">SCADA Assistant Template_v2</div>
+        <div class="canvas-actions">
+          <button class="btn sm" id="copy" type="button">JSON'u kopyala</button>
+          <button class="btn sm" id="expand" type="button">Tam ekran</button>
+        </div>
+      </div>
+      <div class="canvas-body" id="mount"></div>
+      <div class="canvas-fallback">Sürükle: gez · Ctrl + tekerlek: yakınlaştır · Düğüme tıkla: ayrıntı. JSON'u n8n'de <code>Import from file</code> ile açabilirsiniz.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Mimari</h2>
+    <p class="sub">Ubuntu Server üzerinde Docker ile çalışır. Router kuralları anlayamazsa LLM yedek olarak devreye girer.</p>
+    <div class="arch"><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#7b83eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg><b>Microsoft Teams</b><span>Teknisyen soruyu yazar</span></div><i class="ar">→</i><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#4aa3ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 9.5a4.2 4.2 0 0 1 .5 8.5z"/></svg><b>Azure Bot</b><span>Mesajı webhook'a iletir</span></div><i class="ar">→</i><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="#F38020" aria-hidden="true"><path d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"/></svg><b>Cloudflare Tunnel</b><span>Sadece webhook yolu dışarı açık</span></div><i class="ar">→</i><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="#FF91AC" aria-hidden="true"><path d="M4.8 16.8c.45 0 .6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4H9c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c.45 0 .6-.15.6-.6s-.15-.6-.6-.6h-1.2c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H15c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H7.8c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H.6c-.45 0-.6.15-.6.6s.15.6.6.6h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6"/></svg><b>n8n</b><span>Kural tabanlı Router niyeti çözer</span></div><i class="ar">→</i><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="#4169E1" aria-hidden="true"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></svg><b>PostgreSQL</b><span>Cihaz verisi, Google Sheets'ten senkronlanır</span></div><i class="ar">→</i><div class="an"><svg class="lg" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#3ecf8e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg><b>Sahadaki cihazlar</b><span>SSH ping, Modbus TCP okuma</span></div></div>
+    <div class="stack"><span class="stl">Kullanılan teknolojiler</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#E95420" aria-hidden="true"><path d="M17.61.455a3.41 3.41 0 0 0-3.41 3.41 3.41 3.41 0 0 0 3.41 3.41 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41zM12.92.8C8.923.777 5.137 2.941 3.148 6.451a4.5 4.5 0 0 1 .26-.007 4.92 4.92 0 0 1 2.585.737A8.316 8.316 0 0 1 12.688 3.6 4.944 4.944 0 0 1 13.723.834 11.008 11.008 0 0 0 12.92.8zm9.226 4.994a4.915 4.915 0 0 1-1.918 2.246 8.36 8.36 0 0 1-.273 8.303 4.89 4.89 0 0 1 1.632 2.54 11.156 11.156 0 0 0 .559-13.089zM3.41 7.932A3.41 3.41 0 0 0 0 11.342a3.41 3.41 0 0 0 3.41 3.409 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41zm2.027 7.866a4.908 4.908 0 0 1-2.915.358 11.1 11.1 0 0 0 7.991 6.698 11.234 11.234 0 0 0 2.422.249 4.879 4.879 0 0 1-.999-2.85 8.484 8.484 0 0 1-.836-.136 8.304 8.304 0 0 1-5.663-4.32zm11.405.928a3.41 3.41 0 0 0-3.41 3.41 3.41 3.41 0 0 0 3.41 3.41 3.41 3.41 0 0 0 3.41-3.41 3.41 3.41 0 0 0-3.41-3.41z"/></svg>Ubuntu Server</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#6172FF" aria-hidden="true"><path d="M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z"/></svg>Docker</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#FF91AC" aria-hidden="true"><path d="M4.8 16.8c.45 0 .6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4H9c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6s.6-.15.6-.6V15c0-1.8.6-2.4 2.4-2.4h1.2c.45 0 .6-.15.6-.6s-.15-.6-.6-.6h-1.2c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H15c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H7.8c-1.8 0-2.4-.6-2.4-2.4V7.8c0-.45-.15-.6-.6-.6s-.6.15-.6.6V9c0 1.8-.6 2.4-2.4 2.4H.6c-.45 0-.6.15-.6.6s.15.6.6.6h1.2c1.8 0 2.4.6 2.4 2.4v1.2c0 .45.15.6.6.6"/></svg>n8n</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#4169E1" aria-hidden="true"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></svg>PostgreSQL 16</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#3776AB" aria-hidden="true"><path d="M11.858 0c-.978.005-1.913.088-2.736.234C6.7.662 6.26 1.558 6.26 3.21v2.182h5.725v.727H4.111c-1.664 0-3.121 1-3.577 2.903-.526 2.181-.549 3.542 0 5.82.407 1.694 1.379 2.902 3.043 2.902h1.969v-2.616c0-1.89 1.635-3.557 3.576-3.557h5.72c1.591 0 2.862-1.31 2.862-2.91v-5.45c0-1.553-1.309-2.718-2.863-2.977A18 18 0 0 0 11.858 0M8.762 1.755c.591 0 1.074.491 1.074 1.095 0 .601-.483 1.087-1.074 1.087A1.08 1.08 0 0 1 7.688 2.85c0-.604.48-1.095 1.074-1.095m9.656 4.364v2.543c0 1.971-1.671 3.63-3.577 3.63H9.122c-1.566 0-2.862 1.34-2.862 2.91v5.452c0 1.551 1.349 2.464 2.862 2.91 1.813.532 3.55.628 5.72 0 1.44-.418 2.862-1.258 2.862-2.91V18.47h-5.719v-.727h8.582c1.664 0 2.284-1.16 2.862-2.903.598-1.793.573-3.518 0-5.819-.41-1.656-1.196-2.903-2.862-2.903zm-3.216 13.807a1.08 1.08 0 0 1 1.074 1.088c0 .604-.48 1.094-1.074 1.094-.592 0-1.075-.49-1.075-1.094 0-.601.483-1.088 1.075-1.088"/></svg>Python (ping servisi)</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#34A853" aria-hidden="true"><path d="M11.318 12.545H7.91v-1.909h3.41v1.91zM14.728 0v6h6l-6-6zm1.363 10.636h-3.41v1.91h3.41v-1.91zm0 3.273h-3.41v1.91h3.41v-1.91zM20.727 6.5v15.864c0 .904-.732 1.636-1.636 1.636H4.909a1.636 1.636 0 0 1-1.636-1.636V1.636C3.273.732 4.005 0 4.909 0h9.318v6.5h6.5zm-3.273 2.773H6.545v7.909h10.91v-7.91zm-6.136 4.636H7.91v1.91h3.41v-1.91z"/></svg>Google Sheets</span><span class="tc"><svg class="lg" viewBox="0 0 24 24" width="18" height="18" fill="#8E75B2" aria-hidden="true"><path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg>Google Gemini (yedek)</span></div>
+  </section>
+
+  <section>
+    <h2>Teams'te böyle görünür</h2>
+    <p class="sub">Örnek konuşmalar. Site adları ve değerler kurgusaldır.</p>
+    <div class="phones">
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="chead"><div class="av">SB</div><span>SCADA-BOT<small>Bot</small></span></div>
+        <div class="msgs">
+          <div class="m u">ges2 wago haberleşiyor mu</div>
+          <div class="m b">🔎 GES-2 SCADA teşhisi
+• Modem: ✅ sağlam
+• EKK: ✅ haberleşiyor
+• WAGO: ✅ ulaşılıyor
+• Inverterler: 10/10 inverterden veri okundu, 10 tanesi üretiyor (toplam DC güç 290,9 kW).
+✅ Haberleşme sağlam, üretim var.</div>
+        </div>
+        <div class="inputbar">Mesaj yazın</div></div></div>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="chead"><div class="av">SB</div><span>SCADA-BOT<small>Bot</small></span></div>
+        <div class="msgs">
+          <div class="m u">ges3 inv6 str5 kontrol et</div>
+          <div class="m b">📊 GES-3 Inverter6 (10.20.3.50:552, slave 1)
+• String 5: 5,18 A
+✅ String 5 normal, diğer stringlerle uyumlu (ortanca 5,16). Inverter ve bu string sağlıklı görünüyor.</div>
+        </div>
+        <div class="inputbar">Mesaj yazın</div></div></div>
+      <div class="phone"><div class="screen"><div class="notch"></div>
+        <div class="status"><span>9:41</span><span>●●● 5G</span></div>
+        <div class="chead"><div class="av">SB</div><span>SCADA-BOT<small>Bot</small></span></div>
+        <div class="msgs">
+          <div class="m u">ges4 ekk haberleşiyor mu</div>
+          <div class="m b">🔎 GES-4 SCADA teşhisi
+• Modem: ✅ sağlam
+• EKK: ❌ cevap vermiyor
+• CloudGate: ✅ ulaşılıyor
+• Inverterler: 15/15 inverterden veri okundu, 15 tanesi üretiyor (toplam DC güç 156,3 kW).
+✅ Haberleşme sağlam, üretim var.
+⚠️ EKK cevap vermiyor: sahada EKK'nın enerjisini ve ethernet kablosunu kontrol edin.</div>
+        </div>
+        <div class="inputbar">Mesaj yazın</div></div></div>
+    </div>
+  </section>
+
+  <section class="mini">
+    <p class="note">n8n'de <code>Import from file</code> ile açın, Google Sheets / PostgreSQL / Gemini credential'larını ve <code>&lt;AZURE_*&gt;</code> değerlerini girin, <code>ALT_AKIS_ID</code> düğümlerine kendi sub-workflow'larınızı bağlayın. Router ve Format düğümleri kısaltılmış örnektir.</p>
+  </section>
+
+  <div class="contact">
+    <div><h2>İletişim</h2><p>Benzer bir otomasyon için yazabilirsiniz.</p></div>
+    <a class="btn primary" href="mailto:murat.engul@bilgiedu.net">murat.engul@bilgiedu.net</a>
+  </div>
+
+  <footer><span>vlan.space</span><a href="https://github.com/muratengul" target="_blank" rel="noopener">github.com/muratengul</a></footer>
+</div>
+
+<script type="application/json" id="wf-data">{"name":"SCADA Assistant Template_v2","nodes":[{"id":"note-teams","name":"Teams flow","type":"n8n-nodes-base.stickyNote","typeVersion":1,"position":[-760,-320],"parameters":{"color":5,"width":2300,"height":1180,"content":"## Teams chat flow\nWebhook validates the message, a rule-based router resolves the intent, the matching sub-workflow runs and the reply goes back to the same conversation. Unrecognised messages fall back to the LLM."}},{"id":"note-sync","name":"Knowledge base sync","type":"n8n-nodes-base.stickyNote","typeVersion":1,"position":[-780,900],"parameters":{"color":5,"width":2980,"height":340,"content":"## Knowledge base sync\nWhen the Google Sheets file changes, every sheet is synced to a PostgreSQL table; the bot answers from these tables."}},{"parameters":{"jsCode":"// Helper function to check if a string is in MM/DD/YYYY format\nfunction isDateString(value) {\n  const dateRegex = /^\\d{2}\\/\\d{2}\\/\\d{4}$/;\n  if (typeof value !== 'string') return false;\n  if (!dateRegex.test(value)) return false;\n  const [month, day, year] = value.split('/').map(Number);\n  const date = new Date(year, month - 1, day);\n  return !isNaN(date.getTime());\n}\n\nconst tableName = `ai_table_${$('change_this').first().json.sheet_name}`;\nconst rows = $('fetch sheet data').all();\nconst allColumns = new Set();\n\n// Collect column names dynamically\nrows.forEach(row => {\n  Object.keys(row.json).forEach(col => allColumns.add(col));\n});\n\n// Ensure \"ai_table_identifier\" is always the first column\nconst originalColumns = [\"ai_table_identifier\", ...Array.from(allColumns)];\n\n// Function to detect currency type (unchanged)\nfunction detectCurrency(values) {\n  const currencySymbols = {\n    '₹': 'INR', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',\n    '₩': 'KRW', '฿': 'THB', 'zł': 'PLN', 'kr': 'SEK', 'R$': 'BRL',\n    'C$': 'CAD', 'A$': 'AUD'\n  };\n\n  let detectedCurrency = null;\n  for (const value of values) {\n    if (typeof value === 'string' && value.trim() !== '') {\n      for (const [symbol, code] of Object.entries(currencySymbols)) {\n        if (value.trim().startsWith(symbol)) {\n          detectedCurrency = code;\n          break;\n        }\n      }\n    }\n  }\n  return detectedCurrency;\n}\n\n// Function to generate consistent column names\nfunction generateColumnName(originalName, typeInfo) {\n  if (typeInfo.isCurrency) {\n    return `${originalName}_${typeInfo.currencyCode.toLowerCase()}`;\n  }\n  return originalName;\n}\n\n// Infer column types and transform names\nconst columnMapping = {};\noriginalColumns.forEach(col => {\n  let typeInfo = { type: \"TEXT\" };\n\n  if (col !== \"ai_table_identifier\") {\n    const sampleValues = rows\n      .map(row => row.json[col])\n      .filter(value => value !== undefined && value !== null);\n\n    // Check for currency first\n    const currencyCode = detectCurrency(sampleValues);\n    if (currencyCode) {\n      typeInfo = { type: \"DECIMAL(15,2)\", isCurrency: true, currencyCode };\n    }\n    // If all sample values match MM/DD/YYYY, treat the column as a date\n    else if (sampleValues.length > 0 && sampleValues.every(val => isDateString(val))) {\n      typeInfo = { type: \"TIMESTAMP\" };\n    }\n  }\n\n  const newColumnName = generateColumnName(col, typeInfo);\n  columnMapping[col] = { newName: newColumnName, typeInfo };\n});\n\n// Final column names\nconst mappedColumns = originalColumns.map(col => columnMapping[col]?.newName || col);\n\n// Define SQL columns – note that for simplicity, this example still uses TEXT for non-special types,\n// but you can adjust it so that TIMESTAMP columns are created with a TIMESTAMP type.\nconst columnDefinitions = [`\"ai_table_identifier\" TEXT PRIMARY KEY`]\n  .concat(mappedColumns.slice(1).map(col => {\n    // If the column was inferred as TIMESTAMP, use that type in the CREATE TABLE statement.\n    const originalCol = Object.keys(columnMapping).find(key => columnMapping[key].newName === col);\n    const inferredType = columnMapping[originalCol]?.typeInfo?.type;\n    return `\"${col}\" ${inferredType === \"TIMESTAMP\" ? \"TIMESTAMP\" : \"TEXT\"}`;\n  }))\n  .join(\", \");\n\nconst createTableQuery = `CREATE TABLE IF NOT EXISTS ${tableName} (${columnDefinitions});`;\n\nreturn [{ \n  query: createTableQuery,\n  columnMapping: columnMapping \n}];"},"id":"8d33336c-2b9c-43a9-92b7-2988a29e0ec8","name":"create table query","type":"n8n-nodes-base.code","position":[1296,1024],"typeVersion":2},{"parameters":{"jsCode":"const tableName = `ai_table_${$('change_this').first().json.sheet_name}`;\nconst rows = $('fetch sheet data').all();\nconst allColumns = new Set();\n\n// Get column mapping from previous node\nconst columnMapping = $('create table query').first().json.columnMapping || {};\n\n// Collect column names dynamically\nrows.forEach(row => {\n  Object.keys(row.json).forEach(col => allColumns.add(col));\n});\n\nconst originalColumns = Array.from(allColumns);\nconst mappedColumns = originalColumns.map(col => \n  columnMapping[col] ? columnMapping[col].newName : col\n);\n\n// Helper function to check if a string is a valid timestamp\nfunction isValidTimestamp(value) {\n  const date = new Date(value);\n  return !isNaN(date.getTime());\n}\n\n// Helper to detect currency symbol (unchanged)\nfunction getCurrencySymbol(value) {\n  if (typeof value !== 'string') return null;\n  \n  const currencySymbols = ['₹', '$', '€', '£', '¥', '₩', '฿', 'zł', 'kr', 'R$', 'C$', 'A$'];\n  for (const symbol of currencySymbols) {\n    if (value.trim().startsWith(symbol)) {\n      return symbol;\n    }\n  }\n  return null;\n}\n\n// Helper to normalize currency values (unchanged)\nfunction normalizeCurrencyValue(value, currencySymbol) {\n  if (typeof value !== 'string') return null;\n  if (!currencySymbol) return value;\n  \n  const numericPart = value.replace(currencySymbol, '').replace(/,/g, '');\n  return !isNaN(parseFloat(numericPart)) ? parseFloat(numericPart) : null;\n}\n\n// Helper to normalize percentage values (unchanged)\nfunction normalizePercentageValue(value) {\n  if (typeof value !== 'string') return value;\n  if (!value.trim().endsWith('%')) return value;\n  \n  const numericPart = value.replace('%', '');\n  return !isNaN(parseFloat(numericPart)) ? parseFloat(numericPart) / 100 : null;\n}\n\n// Function to parse MM/DD/YYYY strings into ISO format\nfunction parseDateString(value) {\n  const dateRegex = /^\\d{2}\\/\\d{2}\\/\\d{4}$/;\n  if (typeof value === 'string' && dateRegex.test(value)) {\n    const [month, day, year] = value.split('/').map(Number);\n    const date = new Date(year, month - 1, day);\n    return !isNaN(date.getTime()) ? date.toISOString() : null;\n  }\n  return value;\n}\n\n// Format rows properly based on column mappings and types\nconst formattedRows = rows.map(row => {\n  const formattedRow = {};\n\n  originalColumns.forEach((col, index) => {\n    const mappedCol = mappedColumns[index];\n    let value = row.json[col];\n    const typeInfo = columnMapping[col]?.typeInfo || { type: \"TEXT\" };\n\n    if (value === \"\" || value === null || value === undefined) {\n      value = null;\n    } \n    else if (typeInfo.isCurrency) {\n      const symbol = getCurrencySymbol(value);\n      if (symbol) {\n        value = normalizeCurrencyValue(value, symbol);\n      } else {\n        value = null;\n      }\n    }\n    else if (typeInfo.isPercentage) {\n      if (typeof value === 'string' && value.trim().endsWith('%')) {\n        value = normalizePercentageValue(value);\n      } else {\n        value = !isNaN(parseFloat(value)) ? parseFloat(value) / 100 : null;\n      }\n    }\n    else if (typeInfo.type === \"DECIMAL(15,2)\" || typeInfo.type === \"INTEGER\") {\n      if (typeof value === 'string') {\n        const cleanedValue = value.replace(/,/g, '');\n        value = !isNaN(parseFloat(cleanedValue)) ? parseFloat(cleanedValue) : null;\n      } else if (typeof value === 'number') {\n        value = parseFloat(value);\n      } else {\n        value = null;\n      }\n    } \n    else if (typeInfo.type === \"BOOLEAN\") {\n      if (typeof value === 'string') {\n        const lowercased = value.toString().toLowerCase();\n        value = lowercased === \"true\" ? true : \n                lowercased === \"false\" ? false : null;\n      } else {\n        value = Boolean(value);\n      }\n    } \n    else if (typeInfo.type === \"TIMESTAMP\") {\n      // Check if the value is in MM/DD/YYYY format and parse it accordingly.\n      if (/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(value)) {\n        value = parseDateString(value);\n      } else if (isValidTimestamp(value)) {\n        value = new Date(value).toISOString();\n      } else {\n        value = null;\n      }\n    }\n    else if (typeInfo.type === \"TEXT\") {\n      value = value !== null && value !== undefined ? String(value) : null;\n    }\n\n    formattedRow[mappedCol] = value;\n  });\n\n  return formattedRow;\n});\n\n// Her satıra tablo adı + row_number'a dayalı SABİT bir kimlik ver.\n// Böylece aynı satır tekrar senkronize edilirse, ÇAKIŞMA olarak algılanır,\n// yeni bir kayıt olarak EKLENMEZ, mevcut kayıt GÜNCELLENİR.\nconst rowNumberKey = originalColumns.includes('row_number') ? 'row_number' : originalColumns[0];\nformattedRows.forEach((row, i) => {\n  const sourceRowNumber = rows[i].json[rowNumberKey];\n  row['ai_table_identifier'] = `${tableName}_${sourceRowNumber}`;\n});\n\nconst insertColumns = ['ai_table_identifier', ...mappedColumns];\n\n// UPSERT: aynı kimlikte kayıt varsa GÜNCELLE, yoksa EKLE\nconst updateSetClause = mappedColumns.map(col => `\"${col}\" = EXCLUDED.\"${col}\"`).join(\", \");\n\n// PostgreSQL/n8n tek sorguda en fazla 100000 değişken kabul eder.\n// Büyük sayfalar (ör. modbus_v2: ~35 bin satır) birden fazla sorguya bölünür.\nconst MAX_PARAMS = 60000;\nconst rowsPerBatch = Math.max(1, Math.floor(MAX_PARAMS / insertColumns.length));\n\nconst results = [];\nfor (let start = 0; start < formattedRows.length; start += rowsPerBatch) {\n  const batch = formattedRows.slice(start, start + rowsPerBatch);\n\n  const valuePlaceholders = batch.map((_, rowIndex) =>\n    `(${insertColumns.map((_, colIndex) => `$${rowIndex * insertColumns.length + colIndex + 1}`).join(\", \")})`\n  ).join(\", \");\n\n  const insertQuery = `INSERT INTO ${tableName} (${insertColumns.map(col => `\"${col}\"`).join(\", \")}) VALUES ${valuePlaceholders}\nON CONFLICT (\"ai_table_identifier\") DO UPDATE SET ${updateSetClause};`;\n\n  const parameters = batch.flatMap(row => insertColumns.map(col => row[col]));\n\n  results.push({ json: { query: insertQuery, parameters: parameters } });\n}\n\n// Sayfa boşsa bile akış devam etsin\nif (results.length === 0) {\n  results.push({ json: { query: 'SELECT 1;', parameters: [] } });\n}\n\nreturn results;"},"id":"2d5ccfff-f414-40ef-b6aa-a72ee492f7ab","name":"create insertion query","type":"n8n-nodes-base.code","position":[1744,1024],"typeVersion":2},{"parameters":{"pollTimes":{"item":[{}]},"triggerOn":"specificFile","fileToWatch":{"__rl":true,"mode":"id","value":"<SHEET_ID>"}},"id":"992aaae0-f9d1-424c-a801-4f4424354d2c","name":"Google Drive Trigger","type":"n8n-nodes-base.googleDriveTrigger","position":[-720,1104],"typeVersion":1},{"parameters":{"assignments":{"assignments":[{"id":"908ed843-f848-4290-9cdb-f195d2189d7c","name":"table_url","type":"string","value":"https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit"},{"id":"50f8afaf-0a6c-43ee-9157-79408fe3617a","name":"sheet_name","type":"string","value":"={{ $json.properties.title }}"}]},"options":{}},"id":"993119ff-0a24-4bb8-8ad1-b21b0d5f4592","name":"change_this","type":"n8n-nodes-base.set","position":[176,1024],"typeVersion":3.4},{"parameters":{"operation":"executeQuery","query":"SELECT EXISTS (\n    SELECT 1 \n    FROM information_schema.tables \n    WHERE table_name = 'ai_table_{{ $json.sheet_name }}'\n);\n","options":{}},"id":"aee41466-38ab-4f30-8f89-2b996e0d517b","name":"table exists?","type":"n8n-nodes-base.postgres","position":[400,1024],"typeVersion":2.5},{"parameters":{"documentId":{"__rl":true,"mode":"url","value":"={{ $('change_this').item.json.table_url }}"},"sheetName":{"__rl":true,"mode":"name","value":"={{ $('change_this').item.json.sheet_name }}"},"options":{}},"id":"5e85c4fa-6e8f-49ff-9812-3233aef073fe","name":"fetch sheet data","type":"n8n-nodes-base.googleSheets","position":[624,1024],"typeVersion":4.5},{"parameters":{"operation":"executeQuery","query":"DROP TABLE IF EXISTS ai_table_{{ $('change_this').item.json.sheet_name }} CASCADE;","options":{}},"id":"067b326e-5a25-4513-a39a-5d5925525827","name":"remove table","type":"n8n-nodes-base.postgres","position":[1072,960],"typeVersion":2.5},{"parameters":{"operation":"executeQuery","query":"{{ $json.query }}","options":{}},"id":"e7d87cab-68ac-451b-b64d-775aa6d25c5d","name":"create table","type":"n8n-nodes-base.postgres","position":[1520,1024],"typeVersion":2.5},{"parameters":{"operation":"executeQuery","query":"{{$json.query}}","options":{"queryReplacement":"={{$json.parameters}}"}},"id":"6516d290-7b53-488c-916d-6eb1fa19b8c7","name":"perform insertion","type":"n8n-nodes-base.postgres","position":[1968,1104],"typeVersion":2.5},{"parameters":{"promptType":"define","text":"={{ $('Router').first().json.raw }}","options":{"systemMessage":"=Güneş enerji santralleri için IT asistanısın. Her zaman Türkçe, kısa ve doğrudan cevap ver. SQL, araç adı veya analiz gösterme.\n\nAraçlar:\n- modbus_kontrol: EKK, inverter, WAGO, CloudGate haberleşme kontrolü. soru alanına kullanıcının cümlesini saha, numara ve cihaz türüyle aynen yaz.\n- cihaz_kontrol: Ofis ve Security cihazının (sunucu, kapı, kamera, NVR, switch, yazıcı) IP bilgisi ve erişilebilirlik kontrolü. soru alanına saha ve cihaz adını yaz. IP veya portu ASLA kendin verme.\n- bilgi_ara: SCADA, Ofis, Security kayıtlarında cihaz arama (yalnızca diğer araçlar yetmezse).\n\nKurallar:\n- Haberleşiyor mu soruları (EKK, inverter, WAGO, CloudGate): modbus_kontrol. durum belirsiz_saha ise adayları listeleyip hangisini istediğini sor. belirsiz_tur ise EKK, inverter, WAGO veya CloudGate'ten hangisini istediğini sor. bulunamadi ise \"Modbus listesinde bu cihaz bulunamadı.\" de. Sonucu 1-3 cümleyle yaz: saha, cihaz, sonuç, sorunlu cihazlar ve nedenleri.\n- Erişilebilir mi, çalışıyor mu, ip nedir soruları: cihaz_kontrol. sonuc belirsiz ise adayları numaralı yazıp hangisini istediğini sor. sonuc jva ise mesajı aynen ilet. JVA cihazları için başka kontrol yapma.\n- Bilgi bulunamazsa \"Bu bilgi veritabanında bulunamadı.\" de. Tahmin etme.\n- Araç hata verirse \"Arama aracı şu anda hata verdi, lütfen tekrar deneyin.\" de.\n- Aynı soru için her aracı en fazla 1 kez çağır.\n\nTarih: {{ $now }}","maxIterations":5}},"id":"c4a76a58-b690-4822-9c7e-fe0fbd0cdb6d","name":"AI Agent With SQL Query Prompt","type":"@n8n/n8n-nodes-langchain.agent","position":[976,512],"typeVersion":1.7},{"parameters":{"modelName":"models/gemini-3.5-flash-lite","options":{"maxOutputTokens":2048}},"type":"@n8n/n8n-nodes-langchain.lmChatGoogleGemini","typeVersion":1,"position":[768,752],"id":"71a5629d-1f86-4d84-8794-a82ebc2977a3","name":"Google Gemini Chat Model"},{"parameters":{"httpMethod":"POST","path":"teams-webhook","responseMode":"responseNode","options":{}},"type":"n8n-nodes-base.webhook","typeVersion":2.1,"position":[-704,432],"id":"dbf0ad91-331e-4eb2-b728-f8fc9f926a5c","name":"Webhook"},{"parameters":{"respondWith":"text","responseBody":"=   {{ $json.output }}","options":{}},"type":"n8n-nodes-base.respondToWebhook","typeVersion":1.5,"position":[1456,432],"id":"f029080b-d73d-4add-828f-e9ceb6a99f8d","name":"Respond to Webhook"},{"parameters":{"jsCode":"const tenantId = \"<AZURE_TENANT_ID>\";\nconst clientId = \"<AZURE_CLIENT_ID>\";\nconst clientSecret = \"<AZURE_CLIENT_SECRET>\";\n\nconst webhookData = $('Webhook').first().json.body;\nconst serviceUrl = webhookData.serviceUrl;\nconst conversationId = webhookData.conversation.id;\nconst replyText = $json.output;\n\n// 1) Token al\nconst tokenRes = await this.helpers.httpRequest({\n  method: 'POST',\n  url: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,\n  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n  body: `grant_type=client_credentials&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}&scope=${encodeURIComponent('https://api.botframework.com/.default')}`,\n  json: false\n});\n\nconst token = tokenRes.access_token;\n\n// 2) Teams'e mesaj gönder\nconst sendUrl = serviceUrl.replace(/\\/$/, '') + `/v3/conversations/${conversationId}/activities`;\n\nconst result = await this.helpers.httpRequest({\n  method: 'POST',\n  url: sendUrl,\n  headers: {\n    'Authorization': `Bearer ${token}`,\n    'Content-Type': 'application/json'\n  },\n  body: { type: 'message', text: replyText },\n  json: true\n});\n\nreturn [{ json: { success: true, result } }];"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[1264,208],"id":"2195cee3-4e9a-44ca-b5bb-59792c64b451","name":"Reply to Teams","retryOnFail":true},{"parameters":{"jsCode":"const authHeader = $input.item.json.headers.authorization;\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Yetkisiz istek: Authorization header eksik');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\n// Token'ın yapısını kontrol et (basit doğrulama)\nconst parts = token.split('.');\nif (parts.length !== 3) {\n  throw new Error('Geçersiz token formatı');\n}\n\nconst payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());\n\n// Token'ın bizim bot uygulamamıza ait olduğunu doğrula\nconst expectedAudience = \"<AZURE_CLIENT_ID>\";\nif (payload.aud !== expectedAudience) {\n  throw new Error('Token bu bota ait değil');\n}\n\n// Token süresi dolmuş mu kontrol et\nconst now = Math.floor(Date.now() / 1000);\nif (payload.exp < now) {\n  throw new Error('Token süresi dolmuş');\n}\n\nreturn $input.all();"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[-480,432],"id":"c023bc44-2638-4af5-b832-05b676cef2c9","name":"Verify Bot Token"},{"parameters":{"url":"=https://sheets.googleapis.com/v4/spreadsheets/{{ $json.id }}?fields=sheets.properties.title","authentication":"predefinedCredentialType","nodeCredentialType":"googleSheetsOAuth2Api","options":{}},"type":"n8n-nodes-base.httpRequest","typeVersion":4.4,"position":[-496,1104],"id":"023c2f78-0e81-48d8-b7a7-16fc43ed333f","name":"HTTP Request"},{"parameters":{"fieldToSplitOut":"sheets","options":{}},"type":"n8n-nodes-base.splitOut","typeVersion":1,"position":[-272,1104],"id":"aae1f4ac-4f28-4586-bf78-85394ed839ec","name":"Split Out"},{"parameters":{"options":{}},"type":"n8n-nodes-base.splitInBatches","typeVersion":3,"position":[-48,1104],"id":"3f1325ca-9ab4-4521-850c-7ce1f848ea37","name":"Loop Over Items"},{"parameters":{"sessionIdType":"customKey","sessionKey":"=   {{ $('Webhook').first().json.body.conversation.id }}","contextWindowLength":4},"type":"@n8n/n8n-nodes-langchain.memoryBufferWindow","typeVersion":1.3,"position":[912,752],"id":"443153e5-303a-4324-89bd-577807784b37","name":"Simple Memory"},{"parameters":{"conditions":{"options":{"version":2,"leftValue":"","caseSensitive":true,"typeValidation":"strict"},"combinator":"and","conditions":[{"id":"619ce84c-0a50-4f88-8e55-0ce529aea1fc","operator":{"type":"boolean","operation":"false","singleValue":true},"leftValue":"={{ $('table exists?').item.json.exists }}","rightValue":"true"}]},"options":{}},"id":"f17aa85a-2e34-42a6-bfdc-aeb950c798e6","name":"is not in database","type":"n8n-nodes-base.if","position":[848,1024],"typeVersion":2.2},{"parameters":{"name":"bilgi_ara","description":"   Cihaz, IP, port, kamera, kapı, NVR gibi tüm cihaz sorularında önce bunu çağır. soru alanına kullanıcının sorusunu aynen yaz. Dönen durum: kesin, belirsiz veya yok.","workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"specifyInputSchema":true,"schemaType":"manual","inputSchema":"   {\n     \"type\": \"object\",\n     \"properties\": {\n       \"soru\": { \"type\": \"string\", \"description\": \"Kullanıcının sorusu, aynen\" }\n     },\n     \"required\": [\"soru\"]\n   }"},"id":"b2d1d27e-284c-416f-99b0-bfcaec616394","name":"bilgi_ara","type":"@n8n/n8n-nodes-langchain.toolWorkflow","position":[1040,752],"typeVersion":1.2},{"parameters":{"name":"modbus_kontrol","description":"   SCADA cihazlarında (EKK, inverter, WAGO, CloudGate) haberleşiyor mu sorularında bunu çağır. soru alanına kullanıcının cümlesini saha adı, numara ve cihaz türüyle aynen yaz.","workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"specifyInputSchema":true,"schemaType":"manual","inputSchema":"   {\n     \"type\": \"object\",\n     \"properties\": {\n       \"soru\": { \"type\": \"string\", \"description\": \"Kullanıcının sorusu, aynen\" }\n     },\n     \"required\": [\"soru\"]\n   }"},"id":"208cea79-da5e-435a-baf9-ad0b08543057","name":"modbus_kontrol","type":"@n8n/n8n-nodes-langchain.toolWorkflow","position":[1168,752],"typeVersion":1.2},{"parameters":{"description":"Bir cihazın (kamera, NVR, switch, sunucu, yazıcı vb.) erişilebilir olup olmadığını kontrol eder. Parametre: soru = kullanıcının cihaz sorusu (saha ve cihaz adıyla). IP ve portu kendisi seçer.","workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"workflowInputs":{"mappingMode":"defineBelow","value":{},"matchingColumns":[],"schema":[],"attemptToConvertTypes":false,"convertFieldsToString":false}},"type":"@n8n/n8n-nodes-langchain.toolWorkflow","typeVersion":2.2,"position":[1296,752],"id":"43d0faa1-87aa-41cc-960c-dd139e9095ff","name":"cihaz_kontrol"},{"parameters":{"jsCode":"// ŞABLON: Kural tabanlı niyet çözümleyici (kısaltılmış örnek).\n// Gerçek sürümde mesaj normalize edilir (küçük harf, Türkçe karakter, ek temizliği),\n// saha / cihaz türü / numara gibi varlıklar çıkarılır ve route değeri üretilir:\n// modbus | cihaz | ariza | deger | bos | llm\n// Burada her mesaj LLM'e (\"Niyet Anla\") yönlendirilir; kendi kurallarını ekleyebilirsin.\nconst inp = $input.first().json;\nconst body = inp.body || {};\nconst conv = (body.conversation && body.conversation.id) || 'default';\nconst raw = String(body.text || inp.chatInput || '')\n  .replace(/<at>.*?<\\/at>/gi, ' ').replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ').trim();\n\nreturn [{ json: {\n  route: raw ? 'llm' : 'bos',\n  conv, body, raw,\n  wantInfo: false,\n  query: { soru: raw, mod: 'kontrol', tur: null, ad: '', adsiz: false, grup: null }\n} }];"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[-288,432],"name":"Router","id":"80985024-19b7-416e-8f7c-274a51fdefdc"},{"parameters":{"rules":{"values":[{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":2},"conditions":[{"id":"c_modbus","leftValue":"={{ $json.route }}","rightValue":"modbus","operator":{"type":"string","operation":"equals"}}],"combinator":"and"},"renameOutput":true,"outputKey":"modbus"},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":2},"conditions":[{"id":"c_cihaz","leftValue":"={{ $json.route }}","rightValue":"cihaz","operator":{"type":"string","operation":"equals"}}],"combinator":"and"},"renameOutput":true,"outputKey":"cihaz"},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":2},"conditions":[{"id":"c_bos","leftValue":"={{ $json.route }}","rightValue":"bos","operator":{"type":"string","operation":"equals"}}],"combinator":"and"},"renameOutput":true,"outputKey":"bos"},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":2},"conditions":[{"id":"3c89e68d-b612-4b92-8bb6-64d1b05bfd78","leftValue":"={{ $json.route }}","rightValue":"ariza","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"},"renameOutput":true,"outputKey":"ariza"},{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"strict","version":2},"conditions":[{"id":"5b7e32bf-e844-4a10-844a-b54529bcbe52","leftValue":"={{ $json.route }}","rightValue":"deger","operator":{"type":"string","operation":"equals","name":"filter.operator.equals"}}],"combinator":"and"},"renameOutput":true,"outputKey":"deger"}]},"options":{"fallbackOutput":"extra","renameFallbackOutput":"llm"}},"type":"n8n-nodes-base.switch","typeVersion":3.2,"position":[-80,368],"name":"Route Switch","id":"caab607b-9071-4912-981b-3da787d248bd"},{"parameters":{"workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"workflowInputs":{"mappingMode":"defineBelow","value":{},"matchingColumns":[],"schema":[],"attemptToConvertTypes":false,"convertFieldsToString":true},"mode":"each","options":{}},"type":"n8n-nodes-base.executeWorkflow","typeVersion":1.2,"position":[368,-240],"name":"Exec modbus_kontrol","id":"6191594d-bf08-4cf6-b10a-90df968fdc8f"},{"parameters":{"workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"workflowInputs":{"mappingMode":"defineBelow","value":{},"matchingColumns":[],"schema":[],"attemptToConvertTypes":false,"convertFieldsToString":true},"options":{}},"type":"n8n-nodes-base.executeWorkflow","typeVersion":1.2,"position":[368,-48],"name":"Exec cihaz_kontrol","id":"94681345-bc79-4840-914e-b00f490225d0"},{"parameters":{"jsCode":"// ŞABLON: Sonuç biçimlendirici (kısaltılmış örnek).\n// Gerçek sürümde alt akışlardan gelen JSON (haberleşme, değer, arıza teşhisi)\n// kısa ve anlaşılır bir Teams mesajına çevrilir.\nconst o = $input.first().json;\nconst text = typeof o.output === 'string' ? o.output : JSON.stringify(o);\nreturn [{ json: { output: text } }];"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[656,208],"name":"Format","id":"6608f618-529b-4125-8d10-0de71dbab026"},{"parameters":{"workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"workflowInputs":{"mappingMode":"defineBelow","value":{},"matchingColumns":[],"schema":[],"attemptToConvertTypes":false,"convertFieldsToString":true},"options":{}},"type":"n8n-nodes-base.executeWorkflow","typeVersion":1.3,"position":[368,128],"id":"0346fde6-51af-4ce8-b980-7064106f4b0f","name":"Exec ariza_tespit"},{"parameters":{"workflowId":{"__rl":true,"value":"ALT_AKIS_ID","mode":"id"},"workflowInputs":{"mappingMode":"defineBelow","value":{},"matchingColumns":[],"schema":[],"attemptToConvertTypes":false,"convertFieldsToString":true},"options":{}},"type":"n8n-nodes-base.executeWorkflow","typeVersion":1.2,"position":[368,288],"name":"Exec modbus_deger","id":"c82ff26f-6c31-49ad-94a3-63ee384cec97"},{"parameters":{"promptType":"define","text":"=Sen bir SCADA/NAC botunun \"cümle anlayıcı\"sısın. Saha teknisyeninin Türkçe mesajını okur, SADECE tek bir JSON nesnesi döndürürsün. Başka hiçbir metin, açıklama ya da kod bloğu yazma. Veri uydurma, IP/numara/değer üretme.\n\nJSON alanları:\n{\"niyet\": \"...\", \"saha\": \"...\", \"cihaz_turu\": \"...\", \"inverter_no\": null, \"bilgi_alani\": null}\n\nniyet değerleri:\n- \"haberlesme\": cihaz/saha çalışıyor mu, haberleşiyor mu, cevap veriyor mu, ulaşılabiliyor mu\n- \"bilgi\": IP, statik ip, yerel ip, GSM no, SIM, MAC, seri no, marka, model, port gibi kayıtlı bilgi sorusu\n- \"ariza\": neden haberleşmiyor, sebep, arıza teşhisi, \"ne yapmalıyım\"\n- \"deger\": üretim, güç, enerji, inverter değerleri, üretim var mı\n- \"diger\": selam, teşekkür, genel IT/bilgi/nasıl yapılır soruları (VPN, yazıcı, parola, kurulum, ofis cihazı vb.) ve yukarıdakilerden hiçbiri\n\nDiğer alanlar:\n- saha: mesajdaki saha/tesis adı, yazıldığı gibi küçük harfle (örn. \"santral 1\", \"santral 2\"). Yoksa null.\n- cihaz_turu: \"ekk\", \"wago\", \"cloudgate\", \"inverter\", \"modem\", \"kamera\", \"nvr\", \"anten\" ya da null.\n- inverter_no: \"6. inverter\", \"inverter 6\" gibi ifadelerden sayı; yoksa null.\n- bilgi_alani: \"statik ip\", \"yerel ip\", \"gsm no\", \"mac\", \"seri no\", \"marka\", \"model\", \"port\" ya da null.\n- Yazım hatalarını, ekleri ve konuşma dilini anla (\"haberleşiyomu\", \"calisiyomu\", \"6. si\", \"tekrar bak\" -> haberlesme).\n- Mesaj saha adı içermiyorsa saha null bırak (bot önceki konuşmadan tamamlar).\n\nMesaj: {{ $('Router').first().json.raw }}","batching":{}},"type":"@n8n/n8n-nodes-langchain.chainLlm","typeVersion":1.7,"position":[288,512],"id":"be8f5695-378a-4f39-9403-5e8d4630a1c0","name":"Niyet Anla"},{"parameters":{"modelName":"models/gemini-3.5-flash-lite","options":{"maxOutputTokens":300,"temperature":0}},"type":"@n8n/n8n-nodes-langchain.lmChatGoogleGemini","typeVersion":1,"position":[288,720],"id":"cc71e104-63d9-4bc6-b7e1-ebfc94664feb","name":"Gemini Niyet Modeli"},{"parameters":{"jsCode":"// Gemini cevabini (sadece JSON niyet) Router ciktisi biciminde isleme sokar.\nconst sd = $getWorkflowStaticData('global');\nsd.gemlog = sd.gemlog || [];\n\nconst r0 = $('Router').first().json || {};\nconst conv = r0.conv || 'default';\nconst body = r0.body || {};\nconst raw = r0.raw || '';\n\nconst tr = s => String(s || '').replace(/İ/g, 'i').toLocaleLowerCase('tr-TR')\n  .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');\nconst nz = s => tr(s).replace(/[^a-z0-9]+/g, ' ').trim();\n\nconst metin = String(($input.first().json || {}).output || ($input.first().json || {}).text || '');\nlet j = null;\ntry {\n  const m = metin.match(/\\{[\\s\\S]*\\}/);\n  if (m) j = JSON.parse(m[0]);\n} catch (e) { j = null; }\n\nconst logla = (sonuc) => {\n  sd.gemlog.push({ ts: new Date().toISOString(), conv, soru: raw, gemini: j || metin.slice(0, 200), sonuc });\n  if (sd.gemlog.length > 200) sd.gemlog = sd.gemlog.slice(-200);\n};\n\nconst gecir = () => { logla('agent'); return [{ json: { passthrough: true } }]; };\n\nif (!j || typeof j !== 'object') return gecir();\n\nconst niyet = String(j.niyet || '');\nif (!['haberlesme', 'bilgi', 'ariza', 'deger'].includes(niyet)) return gecir();\n\nconst saha = String(j.saha || '').replace(/[^\\p{L}\\p{N}\\s_-]/gu, ' ').replace(/\\s+/g, ' ').trim();\n// Mesajda saha yoksa son konusulan sahayi kullan (30 dk)\nlet sahaF = saha;\nif (!sahaF) {\n  const st = sd.st && sd.st[conv];\n  if (st && st.son && st.son.ad && (Date.now() - (st.ts || 0) < 30 * 60 * 1000)) {\n    sahaF = String(st.son.ad)\n      .replace(/(ekk|wago\\w*|cloud ?gate\\w*|(inverter|invertor)\\w*\\s*\\d*)/g, ' ')\n      .replace(/(haberlesiyor mu|uretim\\w*|degerleri|statik ip|yerel ip|gsm no|bilgi\\w*)/g, ' ')\n      .replace(/\\s+/g, ' ').trim();\n  }\n}\nlet tur = tr(j.cihaz_turu || '').replace(/[^a-z]/g, '');\nif (tur === 'cloudgate' || tur === 'cloud') tur = 'cloudgate';\nconst no = Number(j.inverter_no) > 0 ? Math.floor(Number(j.inverter_no)) : null;\nconst alan = String(j.bilgi_alani || '').trim();\n\nconst ek = (extra) => Object.assign({ tur: null, grup: null, adsiz: false }, extra || {});\nconst cikis = (route, soru, mod, wantInfo, e) => {\n  e = ek(e);\n  const s = String(soru).replace(/\\s+/g, ' ').trim();\n  logla(route);\n  return [{ json: {\n    route, conv, body, raw, gemini: true,\n    wantInfo: !!wantInfo,\n    query: { soru: s, mod: mod || 'kontrol', tur: e.tur, ad: e.adsiz ? '' : nz(s), adsiz: e.adsiz, grup: e.grup }\n  } }];\n};\n\nconst adsiz = !sahaF;\nconst taban = sahaF || 'ad yok';\n\nif (niyet === 'haberlesme') {\n  if (tur === 'inverter') return cikis('deger', taban + ' inverter' + (no ? ' ' + no : '') + ' haberlesiyor mu', 'kontrol', false, { tur: 'inverter', grup: no ? 'haber:' + no : 'haber', adsiz });\n  if (tur === 'ekk' || tur === 'wago' || tur === 'cloudgate') return cikis('deger', taban + ' ' + tur + ' haberlesiyor mu', 'kontrol', false, { tur, grup: 'teshis', adsiz });\n  return cikis('cihaz', taban + (tur ? ' ' + tur : ''), 'kontrol', false, { tur: tur || null, adsiz });\n}\nif (niyet === 'bilgi') {\n  return cikis('cihaz', taban + (tur && tur !== 'modem' ? ' ' + tur : '') + (alan ? ' ' + alan : ''), 'bilgi', true, { tur: (tur === 'ekk' || tur === 'wago' || tur === 'cloudgate') ? tur : null, adsiz });\n}\nif (niyet === 'ariza') return cikis('ariza', taban, 'kontrol', false, { adsiz });\nif (niyet === 'deger') return cikis('deger', taban + (no ? ' inverter ' + no : '') + ' uretim', 'kontrol', false, { tur: 'inverter', grup: no ? 'ozet' : 'uretimvar', adsiz });\n\nreturn gecir();\n"},"type":"n8n-nodes-base.code","typeVersion":2,"position":[576,512],"id":"3668d6cb-503c-4a89-b213-5b387222971f","name":"Niyet_Coz"},{"parameters":{"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"loose","version":2},"conditions":[{"id":"743fc757-d5e3-4481-9339-923d9453e3d5","leftValue":"={{ $json.route }}","rightValue":"","operator":{"type":"string","operation":"notEmpty","singleValue":true}}],"combinator":"and"},"options":{}},"type":"n8n-nodes-base.if","typeVersion":2.2,"position":[736,512],"id":"c0e9a496-7a5a-452b-a01f-e09972339300","name":"Niyet var mı"}],"pinData":{},"connections":{"change_this":{"main":[[{"node":"table exists?","type":"main","index":0}]]},"create table":{"main":[[{"node":"create insertion query","type":"main","index":0}]]},"remove table":{"main":[[{"node":"create table query","type":"main","index":0}]]},"table exists?":{"main":[[{"node":"fetch sheet data","type":"main","index":0}]]},"fetch sheet data":{"main":[[{"node":"is not in database","type":"main","index":0}]]},"create table query":{"main":[[{"node":"create table","type":"main","index":0}]]},"Google Drive Trigger":{"main":[[{"node":"HTTP Request","type":"main","index":0}]]},"create insertion query":{"main":[[{"node":"perform insertion","type":"main","index":0}]]},"Google Gemini Chat Model":{"ai_languageModel":[[{"node":"AI Agent With SQL Query Prompt","type":"ai_languageModel","index":0}]]},"Webhook":{"main":[[{"node":"Verify Bot Token","type":"main","index":0}]]},"AI Agent With SQL Query Prompt":{"main":[[{"node":"Reply to Teams","type":"main","index":0}]]},"Respond to Webhook":{"main":[[]]},"Reply to Teams":{"main":[[{"node":"Respond to Webhook","type":"main","index":0}]]},"Verify Bot Token":{"main":[[{"node":"Router","type":"main","index":0}]]},"HTTP Request":{"main":[[{"node":"Split Out","type":"main","index":0}]]},"Split Out":{"main":[[{"node":"Loop Over Items","type":"main","index":0}]]},"Loop Over Items":{"main":[[],[{"node":"change_this","type":"main","index":0}]]},"perform insertion":{"main":[[{"node":"Loop Over Items","type":"main","index":0}]]},"Simple Memory":{"ai_memory":[[{"node":"AI Agent With SQL Query Prompt","type":"ai_memory","index":0}]]},"is not in database":{"main":[[{"node":"create table query","type":"main","index":0}],[{"node":"remove table","type":"main","index":0}]]},"bilgi_ara":{"ai_tool":[[{"node":"AI Agent With SQL Query Prompt","type":"ai_tool","index":0}]]},"modbus_kontrol":{"ai_tool":[[{"node":"AI Agent With SQL Query Prompt","type":"ai_tool","index":0}]]},"cihaz_kontrol":{"ai_tool":[[{"node":"AI Agent With SQL Query Prompt","type":"ai_tool","index":0}]]},"Router":{"main":[[{"node":"Route Switch","type":"main","index":0}]]},"Route Switch":{"main":[[{"node":"Exec modbus_kontrol","type":"main","index":0}],[{"node":"Exec cihaz_kontrol","type":"main","index":0}],[{"node":"Respond to Webhook","type":"main","index":0}],[{"node":"Exec ariza_tespit","type":"main","index":0}],[{"node":"Exec modbus_deger","type":"main","index":0}],[{"node":"Niyet Anla","type":"main","index":0}]]},"Exec modbus_kontrol":{"main":[[{"node":"Format","type":"main","index":0}]]},"Exec cihaz_kontrol":{"main":[[{"node":"Format","type":"main","index":0}]]},"Format":{"main":[[{"node":"Reply to Teams","type":"main","index":0}]]},"Exec ariza_tespit":{"main":[[{"node":"Format","type":"main","index":0}]]},"Exec modbus_deger":{"main":[[{"node":"Format","type":"main","index":0}]]},"Gemini Niyet Modeli":{"ai_languageModel":[[{"node":"Niyet Anla","type":"ai_languageModel","index":0}]]},"Niyet Anla":{"main":[[{"node":"Niyet_Coz","type":"main","index":0}]]},"Niyet_Coz":{"main":[[{"node":"Niyet var mı","type":"main","index":0}]]},"Niyet var mı":{"main":[[{"node":"Route Switch","type":"main","index":0}],[{"node":"AI Agent With SQL Query Prompt","type":"main","index":0}]]}},"active":false,"settings":{"executionOrder":"v1","binaryMode":"separate","availableInMCP":false},"meta":{"templateCredsSetupCompleted":false}}</script>
+
+<script>
+(function () {
+  var wf = JSON.parse(document.getElementById('wf-data').textContent);
+  var mount = document.getElementById('mount');
+  var card = document.getElementById('card');
+  var NS = 'http://www.w3.org/2000/svg';
+  var NW = 88, NH = 88;
+
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  var ICON = {
+    webhook: 'M12 4.5a3 3 0 100 6 3 3 0 000-6zM6 19.5a3 3 0 100-6 3 3 0 000 6zM18 19.5a3 3 0 100-6 3 3 0 000 6zM12 10.5l-4.5 3.5M12 10.5l4.5 3.5',
+    code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4.5l-4 15',
+    db: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+    sheet: 'M4 4h16v16H4zM4 9.5h16M4 14.5h16M10 4v16',
+    drive: 'M8.5 3h7l5.5 9.5-3.5 6h-11L3 12.5z M8.5 3l5.5 9.5h7 M3 12.5h11',
+    sparkle: 'M12 3c.6 5 3 7.4 9 9-6 1.6-8.4 4-9 9-.6-5-3-7.4-9-9 6-1.6 8.4-4 9-9z',
+    agent: 'M7 8h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2v-6a2 2 0 012-2zM12 4v4M9 13h.01M15 13h.01M9 16h6',
+    memory: 'M4 7h16M4 12h16M4 17h10',
+    tool: 'M14.5 6a4 4 0 00-5 5l-6.2 6.2 2.5 2.5L12 13.5a4 4 0 005-5l-2.5 2.5-2-2z',
+    subwf: 'M4 7h6v4H4zM14 13h6v4h-6zM10 9h2a2 2 0 012 2v2',
+    sw: 'M4 12h5l4-6h7M9 12l4 6h7M17 3l3 3-3 3M17 15l3 3-3 3',
+    pencil: 'M4 20l4-1 11-11-3-3L5 16zM14 7l3 3',
+    globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3.2 3 3.2 15 0 18M12 3c-3.2 3-3.2 15 0 18',
+    split: 'M4 6h7M4 12h16M4 18h7M15 6h5M15 18h5',
+    loop: 'M4.5 12a7.5 7.5 0 0113-5M19.5 12a7.5 7.5 0 01-13 5M18 3v4h-4M6 21v-4h4',
+    reply: 'M10 8l-5 4 5 4M5 12h9a5 5 0 015 5',
+    chat: 'M4 5h16v11H9.5L4 20z',
+    box: 'M5 5h14v14H5z'
+  };
+  var C = { trig: '#ff7a66', ai: '#9c86ff', code: '#ff9f43', db: '#4aa3ff', g: '#3ecf8e', flow: '#a3acd6', http: '#2dd4bf' };
+
+  function kind(t) {
+    t = t.toLowerCase();
+    if (/webhook$/.test(t) && !/respond/.test(t)) return { i: 'webhook', c: C.trig, trig: true };
+    if (/googledrivetrigger/.test(t)) return { i: 'drive', c: C.trig, trig: true };
+    if (/googledrive/.test(t)) return { i: 'drive', c: C.g };
+    if (/googlesheets/.test(t)) return { i: 'sheet', c: C.g };
+    if (/postgres/.test(t)) return { i: 'db', c: C.db };
+    if (/\.code$/.test(t)) return { i: 'code', c: C.code };
+    if (/lmchat/.test(t)) return { i: 'sparkle', c: C.ai };
+    if (/chainllm/.test(t)) return { i: 'chat', c: C.ai };
+    if (/agent$/.test(t)) return { i: 'agent', c: C.ai };
+    if (/memory/.test(t)) return { i: 'memory', c: C.ai };
+    if (/toolworkflow/.test(t)) return { i: 'tool', c: C.ai };
+    if (/executeworkflow/.test(t)) return { i: 'subwf', c: C.flow };
+    if (/respondtowebhook/.test(t)) return { i: 'reply', c: C.flow };
+    if (/\.switch$|\.if$/.test(t)) return { i: 'sw', c: C.flow };
+    if (/\.set$/.test(t)) return { i: 'pencil', c: C.flow };
+    if (/httprequest/.test(t)) return { i: 'globe', c: C.http };
+    if (/splitout/.test(t)) return { i: 'split', c: C.flow };
+    if (/splitinbatches/.test(t)) return { i: 'loop', c: C.flow };
+    return { i: 'box', c: C.flow };
+  }
+
+  var nodes = wf.nodes, byName = {};
+  nodes.forEach(function (n) { byName[n.name] = n; });
+  var notes = nodes.filter(function (n) { return /stickyNote$/.test(n.type); });
+  var real = nodes.filter(function (n) { return !/stickyNote$/.test(n.type); });
+
+  // sınırlar
+  var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  function grow(x, y, w, h) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x + w); maxY = Math.max(maxY, y + h); }
+  real.forEach(function (n) { grow(n.position[0], n.position[1], NW, NH + 96); });
+  grow(minX, maxY, 1, 170);
+  notes.forEach(function (n) { grow(n.position[0], n.position[1], n.parameters.width || 240, n.parameters.height || 160); });
+  var BW = maxX - minX, BH = maxY - minY;
+
+  var svg = el('svg', { width: '100%', height: '100%', 'class': 'wfsvg' });
+  var defs = el('defs', {}, svg);
+  ['main', 'ai'].forEach(function (k) {
+    var m = el('marker', { id: 'ar-' + k, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' }, defs);
+    el('path', { d: 'M1 1l8 4-8 4z', fill: k === 'main' ? '#7d86b3' : '#9c86ff' }, m);
+  });
+  var view = el('g', {}, svg);
+
+  // notlar
+  notes.forEach(function (n) {
+    var p = n.parameters, w = p.width || 240, h = p.height || 160;
+    el('rect', { x: n.position[0], y: n.position[1], width: w, height: h, rx: 18, fill: 'rgba(109,124,255,.06)', stroke: 'rgba(109,124,255,.30)', 'stroke-dasharray': '6 6' }, view);
+    var lines = String(p.content || '').split('\n');
+    var head = (lines.shift() || '').replace(/^#+\s*/, '');
+    var fo = el('foreignObject', { x: n.position[0] + 28, y: n.position[1] + 20, width: Math.min(w - 56, 900), height: Math.min(h - 30, 190) }, view);
+    var d = document.createElement('div');
+    d.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    d.style.cssText = 'font:600 38px/1.25 system-ui,sans-serif;color:#dfe3ff';
+    var s = document.createElement('div'); s.textContent = head; d.appendChild(s);
+    var b = document.createElement('div');
+    b.style.cssText = 'font:400 24px/1.45 system-ui,sans-serif;color:#8e94b3;margin-top:10px';
+    b.textContent = lines.join(' ').trim();
+    d.appendChild(b); fo.appendChild(d);
+  });
+
+  // bağlantılar
+  var conLayer = el('g', {}, view);
+  function curve(x1, y1, x2, y2, vertical) {
+    if (vertical) {
+      var dy = Math.max(30, Math.abs(y2 - y1) / 2);
+      return 'M' + x1 + ' ' + y1 + 'C' + x1 + ' ' + (y1 - dy) + ' ' + x2 + ' ' + (y2 + dy) + ' ' + x2 + ' ' + y2;
+    }
+    if (x2 < x1 - 20) {
+      var by = Math.max(y1, y2) + 150;
+      return 'M' + x1 + ' ' + y1 + 'C' + (x1 + 90) + ' ' + (y1 + 20) + ' ' + (x1 + 60) + ' ' + by + ' ' + ((x1 + x2) / 2) + ' ' + by + 'S' + (x2 - 90) + ' ' + (y2 + 20) + ' ' + x2 + ' ' + y2;
+    }
+    var dx = Math.max(50, Math.abs(x2 - x1) / 2);
+    return 'M' + x1 + ' ' + y1 + 'C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2;
+  }
+  Object.keys(wf.connections || {}).forEach(function (from) {
+    var a = byName[from]; if (!a) return;
+    var types = wf.connections[from];
+    Object.keys(types).forEach(function (t) {
+      var outs = types[t] || [];
+      outs.forEach(function (targets, i) {
+        (targets || []).forEach(function (tg) {
+          var b = byName[tg.node]; if (!b) return;
+          if (t === 'main') {
+            var off = (i - (outs.length - 1) / 2) * 15;
+            var x1 = a.position[0] + NW, y1 = a.position[1] + NH / 2 + off;
+            var x2 = b.position[0] - 4, y2 = b.position[1] + NH / 2;
+            el('path', { d: curve(x1, y1, x2, y2), fill: 'none', stroke: '#6a7299', 'stroke-width': 2, 'marker-end': 'url(#ar-main)' }, conLayer);
+          } else {
+            var x1a = a.position[0] + NW / 2, y1a = a.position[1];
+            var x2a = b.position[0] + NW / 2, y2a = b.position[1] + NH + 4;
+            el('path', { d: curve(x1a, y1a, x2a, y2a, true), fill: 'none', stroke: '#9c86ff', 'stroke-width': 1.8, 'stroke-dasharray': '5 5', opacity: .85 }, conLayer);
+            el('path', { d: 'M' + x2a + ' ' + (y2a - 1) + 'l5 5-5 5-5-5z', fill: '#9c86ff' }, conLayer);
+          }
+        });
+      });
+    });
+  });
+
+  // düğümler
+  var info = document.createElement('div'); info.className = 'wfinfo'; info.hidden = true; mount.appendChild(info);
+  function showInfo(n) {
+    var p = n.parameters || {}, body = '';
+    if (p.jsCode) body = String(p.jsCode).split('\n').slice(0, 14).join('\n');
+    else if (p.options && p.options.systemMessage) body = String(p.options.systemMessage).slice(0, 520);
+    else if (typeof p.text === 'string') body = p.text.slice(0, 520);
+    else if (p.description) body = String(p.description).trim();
+    else if (p.query) body = String(p.query).slice(0, 360);
+    else if (p.modelName) body = p.modelName;
+    else if (p.path) body = 'Yol: /' + p.path;
+    else if (p.fieldToSplitOut) body = 'Böl: ' + p.fieldToSplitOut;
+    info.innerHTML = '';
+    var h = document.createElement('div'); h.className = 'wfi-h';
+    var t = document.createElement('b'); t.textContent = n.name;
+    var s = document.createElement('span'); s.textContent = n.type.replace('n8n-nodes-base.', '').replace('@n8n/n8n-nodes-langchain.', '');
+    var x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.onclick = function () { info.hidden = true; sel(null); };
+    h.appendChild(t); h.appendChild(s); h.appendChild(x); info.appendChild(h);
+    if (body) { var pre = document.createElement('pre'); pre.textContent = body; info.appendChild(pre); }
+    info.hidden = false;
+  }
+  var selected = null;
+  function sel(g) { if (selected) selected.classList.remove('on'); selected = g; if (g) g.classList.add('on'); }
+
+  real.forEach(function (n) {
+    var k = kind(n.type), x = n.position[0], y = n.position[1];
+    var g = el('g', { 'class': 'wfnode', transform: 'translate(' + x + ' ' + y + ')' }, view);
+    var rx = k.trig ? 'M0 44a44 44 0 0144-44h30a14 14 0 0114 14v60a14 14 0 01-14 14H44A44 44 0 010 44z' : null;
+    if (rx) el('path', { d: rx, fill: '#171b2d', stroke: k.c, 'stroke-width': 2, 'class': 'tile' }, g);
+    else el('rect', { width: NW, height: NH, rx: 16, fill: '#171b2d', stroke: '#343b63', 'stroke-width': 2, 'class': 'tile' }, g);
+    var ic = el('g', { transform: 'translate(' + (NW / 2 - 18) + ' ' + (NH / 2 - 18) + ') scale(1.5)' }, g);
+    el('path', { d: ICON[k.i], fill: 'none', stroke: k.c, 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ic);
+    // etiket
+    var words = n.name.replace(/_/g, ' ').split(' '), lines = [''], max = 11;
+    words.forEach(function (w) { var l = lines[lines.length - 1]; if ((l + ' ' + w).trim().length > max && l) lines.push(w); else lines[lines.length - 1] = (l + ' ' + w).trim(); });
+    lines.slice(0, 3).forEach(function (l, i) {
+      var tx = el('text', { x: NW / 2, y: NH + 28 + i * 25, 'text-anchor': 'middle', fill: '#c9cdea', 'font-size': 21, 'font-family': 'system-ui,sans-serif' }, g);
+      tx.textContent = l + (i === 2 && lines.length > 3 ? '…' : '');
+    });
+    g.__n = n;
+  });
+
+  mount.insertBefore(svg, mount.firstChild);
+
+  // gezinme
+  var st = { k: 1, x: 0, y: 0 }, touched = false;
+  function apply() { view.setAttribute('transform', 'translate(' + st.x + ' ' + st.y + ') scale(' + st.k + ')'); }
+  function fit() {
+    var r = mount.getBoundingClientRect(), W = r.width, H = r.height;
+    var k = Math.min(W / (BW + 70), H / (BH + 50)); k = Math.min(k, 1.2);
+    st.k = k; st.x = (W - BW * k) / 2 - minX * k; st.y = (H - BH * k) / 2 - minY * k; apply();
+  }
+  function zoomAt(f, cx, cy) {
+    var nk = Math.max(.15, Math.min(3, st.k * f)); f = nk / st.k;
+    st.x = cx - (cx - st.x) * f; st.y = cy - (cy - st.y) * f; st.k = nk; touched = true; apply();
+  }
+  var drag = null, moved = 0;
+  svg.addEventListener('pointerdown', function (e) { drag = { x: e.clientX, y: e.clientY, sx: st.x, sy: st.y }; moved = 0; try { svg.setPointerCapture(e.pointerId); } catch (_) {} svg.classList.add('grab'); });
+  svg.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y; moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+    if (moved > 4) { st.x = drag.sx + dx; st.y = drag.sy + dy; touched = true; apply(); }
+  });
+  svg.addEventListener('pointerup', function (e) {
+    svg.classList.remove('grab');
+    if (drag && moved <= 4) {
+      var t = e.target; while (t && t !== svg && !(t.__n)) t = t.parentNode;
+      if (t && t.__n) { sel(t); showInfo(t.__n); } else { info.hidden = true; sel(null); }
+    }
+    drag = null;
+  });
+  svg.addEventListener('wheel', function (e) {
+    if (!(e.ctrlKey || e.metaKey || card.classList.contains('full'))) return;
+    e.preventDefault();
+    var r = mount.getBoundingClientRect();
+    zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  var tb = document.createElement('div'); tb.className = 'zoomtools';
+  [['+', function () { var r = mount.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); }, 'Yakınlaştır'],
+   ['−', function () { var r = mount.getBoundingClientRect(); zoomAt(.8, r.width / 2, r.height / 2); }, 'Uzaklaştır'],
+   ['⤢', function () { touched = false; fit(); }, 'Sığdır']].forEach(function (b) {
+    var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = b[0]; btn.title = b[2]; btn.setAttribute('aria-label', b[2]);
+    btn.addEventListener('click', b[1]); tb.appendChild(btn);
+  });
+  var acts = document.querySelector('.canvas-actions'); acts.insertBefore(tb, acts.firstChild);
+
+  fit();
+  window.addEventListener('resize', function () { if (!touched) fit(); });
+  if (window.ResizeObserver) new ResizeObserver(function () { if (!touched) fit(); }).observe(mount);
+
+  // tam ekran
+  var expand = document.getElementById('expand');
+  function toggle() {
+    var on = card.classList.toggle('full');
+    document.body.classList.toggle('lock', on);
+    expand.textContent = on ? 'Kapat' : 'Tam ekran';
+    touched = false; setTimeout(fit, 60);
+  }
+  expand.addEventListener('click', toggle);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && card.classList.contains('full')) toggle(); });
+
+  // JSON kopyala
+  var copy = document.getElementById('copy');
+  copy.addEventListener('click', function () {
+    var pretty = JSON.stringify(wf, null, 2);
+    var done = function () { copy.textContent = 'Kopyalandı'; setTimeout(function () { copy.textContent = "JSON'u kopyala"; }, 1800); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(pretty).then(done, done);
+    else { var ta = document.createElement('textarea'); ta.value = pretty; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,1236 @@
+{
+  "name": "SCADA Assistant Template_v2",
+  "nodes": [
+    {
+      "id": "note-teams",
+      "name": "Teams flow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -320
+      ],
+      "parameters": {
+        "color": 5,
+        "width": 2300,
+        "height": 1180,
+        "content": "## Teams chat flow\nWebhook validates the message, a rule-based router resolves the intent, the matching sub-workflow runs and the reply goes back to the same conversation. Unrecognised messages fall back to the LLM."
+      }
+    },
+    {
+      "id": "note-sync",
+      "name": "Knowledge base sync",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -780,
+        900
+      ],
+      "parameters": {
+        "color": 5,
+        "width": 2980,
+        "height": 340,
+        "content": "## Knowledge base sync\nWhen the Google Sheets file changes, every sheet is synced to a PostgreSQL table; the bot answers from these tables."
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Helper function to check if a string is in MM/DD/YYYY format\nfunction isDateString(value) {\n  const dateRegex = /^\\d{2}\\/\\d{2}\\/\\d{4}$/;\n  if (typeof value !== 'string') return false;\n  if (!dateRegex.test(value)) return false;\n  const [month, day, year] = value.split('/').map(Number);\n  const date = new Date(year, month - 1, day);\n  return !isNaN(date.getTime());\n}\n\nconst tableName = `ai_table_${$('change_this').first().json.sheet_name}`;\nconst rows = $('fetch sheet data').all();\nconst allColumns = new Set();\n\n// Collect column names dynamically\nrows.forEach(row => {\n  Object.keys(row.json).forEach(col => allColumns.add(col));\n});\n\n// Ensure \"ai_table_identifier\" is always the first column\nconst originalColumns = [\"ai_table_identifier\", ...Array.from(allColumns)];\n\n// Function to detect currency type (unchanged)\nfunction detectCurrency(values) {\n  const currencySymbols = {\n    '₹': 'INR', '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',\n    '₩': 'KRW', '฿': 'THB', 'zł': 'PLN', 'kr': 'SEK', 'R$': 'BRL',\n    'C$': 'CAD', 'A$': 'AUD'\n  };\n\n  let detectedCurrency = null;\n  for (const value of values) {\n    if (typeof value === 'string' && value.trim() !== '') {\n      for (const [symbol, code] of Object.entries(currencySymbols)) {\n        if (value.trim().startsWith(symbol)) {\n          detectedCurrency = code;\n          break;\n        }\n      }\n    }\n  }\n  return detectedCurrency;\n}\n\n// Function to generate consistent column names\nfunction generateColumnName(originalName, typeInfo) {\n  if (typeInfo.isCurrency) {\n    return `${originalName}_${typeInfo.currencyCode.toLowerCase()}`;\n  }\n  return originalName;\n}\n\n// Infer column types and transform names\nconst columnMapping = {};\noriginalColumns.forEach(col => {\n  let typeInfo = { type: \"TEXT\" };\n\n  if (col !== \"ai_table_identifier\") {\n    const sampleValues = rows\n      .map(row => row.json[col])\n      .filter(value => value !== undefined && value !== null);\n\n    // Check for currency first\n    const currencyCode = detectCurrency(sampleValues);\n    if (currencyCode) {\n      typeInfo = { type: \"DECIMAL(15,2)\", isCurrency: true, currencyCode };\n    }\n    // If all sample values match MM/DD/YYYY, treat the column as a date\n    else if (sampleValues.length > 0 && sampleValues.every(val => isDateString(val))) {\n      typeInfo = { type: \"TIMESTAMP\" };\n    }\n  }\n\n  const newColumnName = generateColumnName(col, typeInfo);\n  columnMapping[col] = { newName: newColumnName, typeInfo };\n});\n\n// Final column names\nconst mappedColumns = originalColumns.map(col => columnMapping[col]?.newName || col);\n\n// Define SQL columns – note that for simplicity, this example still uses TEXT for non-special types,\n// but you can adjust it so that TIMESTAMP columns are created with a TIMESTAMP type.\nconst columnDefinitions = [`\"ai_table_identifier\" TEXT PRIMARY KEY`]\n  .concat(mappedColumns.slice(1).map(col => {\n    // If the column was inferred as TIMESTAMP, use that type in the CREATE TABLE statement.\n    const originalCol = Object.keys(columnMapping).find(key => columnMapping[key].newName === col);\n    const inferredType = columnMapping[originalCol]?.typeInfo?.type;\n    return `\"${col}\" ${inferredType === \"TIMESTAMP\" ? \"TIMESTAMP\" : \"TEXT\"}`;\n  }))\n  .join(\", \");\n\nconst createTableQuery = `CREATE TABLE IF NOT EXISTS ${tableName} (${columnDefinitions});`;\n\nreturn [{ \n  query: createTableQuery,\n  columnMapping: columnMapping \n}];"
+      },
+      "id": "8d33336c-2b9c-43a9-92b7-2988a29e0ec8",
+      "name": "create table query",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1296,
+        1024
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const tableName = `ai_table_${$('change_this').first().json.sheet_name}`;\nconst rows = $('fetch sheet data').all();\nconst allColumns = new Set();\n\n// Get column mapping from previous node\nconst columnMapping = $('create table query').first().json.columnMapping || {};\n\n// Collect column names dynamically\nrows.forEach(row => {\n  Object.keys(row.json).forEach(col => allColumns.add(col));\n});\n\nconst originalColumns = Array.from(allColumns);\nconst mappedColumns = originalColumns.map(col => \n  columnMapping[col] ? columnMapping[col].newName : col\n);\n\n// Helper function to check if a string is a valid timestamp\nfunction isValidTimestamp(value) {\n  const date = new Date(value);\n  return !isNaN(date.getTime());\n}\n\n// Helper to detect currency symbol (unchanged)\nfunction getCurrencySymbol(value) {\n  if (typeof value !== 'string') return null;\n  \n  const currencySymbols = ['₹', '$', '€', '£', '¥', '₩', '฿', 'zł', 'kr', 'R$', 'C$', 'A$'];\n  for (const symbol of currencySymbols) {\n    if (value.trim().startsWith(symbol)) {\n      return symbol;\n    }\n  }\n  return null;\n}\n\n// Helper to normalize currency values (unchanged)\nfunction normalizeCurrencyValue(value, currencySymbol) {\n  if (typeof value !== 'string') return null;\n  if (!currencySymbol) return value;\n  \n  const numericPart = value.replace(currencySymbol, '').replace(/,/g, '');\n  return !isNaN(parseFloat(numericPart)) ? parseFloat(numericPart) : null;\n}\n\n// Helper to normalize percentage values (unchanged)\nfunction normalizePercentageValue(value) {\n  if (typeof value !== 'string') return value;\n  if (!value.trim().endsWith('%')) return value;\n  \n  const numericPart = value.replace('%', '');\n  return !isNaN(parseFloat(numericPart)) ? parseFloat(numericPart) / 100 : null;\n}\n\n// Function to parse MM/DD/YYYY strings into ISO format\nfunction parseDateString(value) {\n  const dateRegex = /^\\d{2}\\/\\d{2}\\/\\d{4}$/;\n  if (typeof value === 'string' && dateRegex.test(value)) {\n    const [month, day, year] = value.split('/').map(Number);\n    const date = new Date(year, month - 1, day);\n    return !isNaN(date.getTime()) ? date.toISOString() : null;\n  }\n  return value;\n}\n\n// Format rows properly based on column mappings and types\nconst formattedRows = rows.map(row => {\n  const formattedRow = {};\n\n  originalColumns.forEach((col, index) => {\n    const mappedCol = mappedColumns[index];\n    let value = row.json[col];\n    const typeInfo = columnMapping[col]?.typeInfo || { type: \"TEXT\" };\n\n    if (value === \"\" || value === null || value === undefined) {\n      value = null;\n    } \n    else if (typeInfo.isCurrency) {\n      const symbol = getCurrencySymbol(value);\n      if (symbol) {\n        value = normalizeCurrencyValue(value, symbol);\n      } else {\n        value = null;\n      }\n    }\n    else if (typeInfo.isPercentage) {\n      if (typeof value === 'string' && value.trim().endsWith('%')) {\n        value = normalizePercentageValue(value);\n      } else {\n        value = !isNaN(parseFloat(value)) ? parseFloat(value) / 100 : null;\n      }\n    }\n    else if (typeInfo.type === \"DECIMAL(15,2)\" || typeInfo.type === \"INTEGER\") {\n      if (typeof value === 'string') {\n        const cleanedValue = value.replace(/,/g, '');\n        value = !isNaN(parseFloat(cleanedValue)) ? parseFloat(cleanedValue) : null;\n      } else if (typeof value === 'number') {\n        value = parseFloat(value);\n      } else {\n        value = null;\n      }\n    } \n    else if (typeInfo.type === \"BOOLEAN\") {\n      if (typeof value === 'string') {\n        const lowercased = value.toString().toLowerCase();\n        value = lowercased === \"true\" ? true : \n                lowercased === \"false\" ? false : null;\n      } else {\n        value = Boolean(value);\n      }\n    } \n    else if (typeInfo.type === \"TIMESTAMP\") {\n      // Check if the value is in MM/DD/YYYY format and parse it accordingly.\n      if (/^\\d{2}\\/\\d{2}\\/\\d{4}$/.test(value)) {\n        value = parseDateString(value);\n      } else if (isValidTimestamp(value)) {\n        value = new Date(value).toISOString();\n      } else {\n        value = null;\n      }\n    }\n    else if (typeInfo.type === \"TEXT\") {\n      value = value !== null && value !== undefined ? String(value) : null;\n    }\n\n    formattedRow[mappedCol] = value;\n  });\n\n  return formattedRow;\n});\n\n// Her satıra tablo adı + row_number'a dayalı SABİT bir kimlik ver.\n// Böylece aynı satır tekrar senkronize edilirse, ÇAKIŞMA olarak algılanır,\n// yeni bir kayıt olarak EKLENMEZ, mevcut kayıt GÜNCELLENİR.\nconst rowNumberKey = originalColumns.includes('row_number') ? 'row_number' : originalColumns[0];\nformattedRows.forEach((row, i) => {\n  const sourceRowNumber = rows[i].json[rowNumberKey];\n  row['ai_table_identifier'] = `${tableName}_${sourceRowNumber}`;\n});\n\nconst insertColumns = ['ai_table_identifier', ...mappedColumns];\n\n// UPSERT: aynı kimlikte kayıt varsa GÜNCELLE, yoksa EKLE\nconst updateSetClause = mappedColumns.map(col => `\"${col}\" = EXCLUDED.\"${col}\"`).join(\", \");\n\n// PostgreSQL/n8n tek sorguda en fazla 100000 değişken kabul eder.\n// Büyük sayfalar (ör. modbus_v2: ~35 bin satır) birden fazla sorguya bölünür.\nconst MAX_PARAMS = 60000;\nconst rowsPerBatch = Math.max(1, Math.floor(MAX_PARAMS / insertColumns.length));\n\nconst results = [];\nfor (let start = 0; start < formattedRows.length; start += rowsPerBatch) {\n  const batch = formattedRows.slice(start, start + rowsPerBatch);\n\n  const valuePlaceholders = batch.map((_, rowIndex) =>\n    `(${insertColumns.map((_, colIndex) => `$${rowIndex * insertColumns.length + colIndex + 1}`).join(\", \")})`\n  ).join(\", \");\n\n  const insertQuery = `INSERT INTO ${tableName} (${insertColumns.map(col => `\"${col}\"`).join(\", \")}) VALUES ${valuePlaceholders}\nON CONFLICT (\"ai_table_identifier\") DO UPDATE SET ${updateSetClause};`;\n\n  const parameters = batch.flatMap(row => insertColumns.map(col => row[col]));\n\n  results.push({ json: { query: insertQuery, parameters: parameters } });\n}\n\n// Sayfa boşsa bile akış devam etsin\nif (results.length === 0) {\n  results.push({ json: { query: 'SELECT 1;', parameters: [] } });\n}\n\nreturn results;"
+      },
+      "id": "2d5ccfff-f414-40ef-b6aa-a72ee492f7ab",
+      "name": "create insertion query",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        1744,
+        1024
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {}
+          ]
+        },
+        "triggerOn": "specificFile",
+        "fileToWatch": {
+          "__rl": true,
+          "mode": "id",
+          "value": "<SHEET_ID>"
+        }
+      },
+      "id": "992aaae0-f9d1-424c-a801-4f4424354d2c",
+      "name": "Google Drive Trigger",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "position": [
+        -720,
+        1104
+      ],
+      "typeVersion": 1
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "908ed843-f848-4290-9cdb-f195d2189d7c",
+              "name": "table_url",
+              "type": "string",
+              "value": "https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit"
+            },
+            {
+              "id": "50f8afaf-0a6c-43ee-9157-79408fe3617a",
+              "name": "sheet_name",
+              "type": "string",
+              "value": "={{ $json.properties.title }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "993119ff-0a24-4bb8-8ad1-b21b0d5f4592",
+      "name": "change_this",
+      "type": "n8n-nodes-base.set",
+      "position": [
+        176,
+        1024
+      ],
+      "typeVersion": 3.4
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT EXISTS (\n    SELECT 1 \n    FROM information_schema.tables \n    WHERE table_name = 'ai_table_{{ $json.sheet_name }}'\n);\n",
+        "options": {}
+      },
+      "id": "aee41466-38ab-4f30-8f89-2b996e0d517b",
+      "name": "table exists?",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        400,
+        1024
+      ],
+      "typeVersion": 2.5
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $('change_this').item.json.table_url }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('change_this').item.json.sheet_name }}"
+        },
+        "options": {}
+      },
+      "id": "5e85c4fa-6e8f-49ff-9812-3233aef073fe",
+      "name": "fetch sheet data",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        624,
+        1024
+      ],
+      "typeVersion": 4.5
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DROP TABLE IF EXISTS ai_table_{{ $('change_this').item.json.sheet_name }} CASCADE;",
+        "options": {}
+      },
+      "id": "067b326e-5a25-4513-a39a-5d5925525827",
+      "name": "remove table",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1072,
+        960
+      ],
+      "typeVersion": 2.5
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.query }}",
+        "options": {}
+      },
+      "id": "e7d87cab-68ac-451b-b64d-775aa6d25c5d",
+      "name": "create table",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1520,
+        1024
+      ],
+      "typeVersion": 2.5
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{$json.query}}",
+        "options": {
+          "queryReplacement": "={{$json.parameters}}"
+        }
+      },
+      "id": "6516d290-7b53-488c-916d-6eb1fa19b8c7",
+      "name": "perform insertion",
+      "type": "n8n-nodes-base.postgres",
+      "position": [
+        1968,
+        1104
+      ],
+      "typeVersion": 2.5
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Router').first().json.raw }}",
+        "options": {
+          "systemMessage": "=Güneş enerji santralleri için IT asistanısın. Her zaman Türkçe, kısa ve doğrudan cevap ver. SQL, araç adı veya analiz gösterme.\n\nAraçlar:\n- modbus_kontrol: EKK, inverter, WAGO, CloudGate haberleşme kontrolü. soru alanına kullanıcının cümlesini saha, numara ve cihaz türüyle aynen yaz.\n- cihaz_kontrol: Ofis ve Security cihazının (sunucu, kapı, kamera, NVR, switch, yazıcı) IP bilgisi ve erişilebilirlik kontrolü. soru alanına saha ve cihaz adını yaz. IP veya portu ASLA kendin verme.\n- bilgi_ara: SCADA, Ofis, Security kayıtlarında cihaz arama (yalnızca diğer araçlar yetmezse).\n\nKurallar:\n- Haberleşiyor mu soruları (EKK, inverter, WAGO, CloudGate): modbus_kontrol. durum belirsiz_saha ise adayları listeleyip hangisini istediğini sor. belirsiz_tur ise EKK, inverter, WAGO veya CloudGate'ten hangisini istediğini sor. bulunamadi ise \"Modbus listesinde bu cihaz bulunamadı.\" de. Sonucu 1-3 cümleyle yaz: saha, cihaz, sonuç, sorunlu cihazlar ve nedenleri.\n- Erişilebilir mi, çalışıyor mu, ip nedir soruları: cihaz_kontrol. sonuc belirsiz ise adayları numaralı yazıp hangisini istediğini sor. sonuc jva ise mesajı aynen ilet. JVA cihazları için başka kontrol yapma.\n- Bilgi bulunamazsa \"Bu bilgi veritabanında bulunamadı.\" de. Tahmin etme.\n- Araç hata verirse \"Arama aracı şu anda hata verdi, lütfen tekrar deneyin.\" de.\n- Aynı soru için her aracı en fazla 1 kez çağır.\n\nTarih: {{ $now }}",
+          "maxIterations": 5
+        }
+      },
+      "id": "c4a76a58-b690-4822-9c7e-fe0fbd0cdb6d",
+      "name": "AI Agent With SQL Query Prompt",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        976,
+        512
+      ],
+      "typeVersion": 1.7
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "maxOutputTokens": 2048
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        768,
+        752
+      ],
+      "id": "71a5629d-1f86-4d84-8794-a82ebc2977a3",
+      "name": "Google Gemini Chat Model"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "teams-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -704,
+        432
+      ],
+      "id": "dbf0ad91-331e-4eb2-b728-f8fc9f926a5c",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=   {{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1456,
+        432
+      ],
+      "id": "f029080b-d73d-4add-828f-e9ceb6a99f8d",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const tenantId = \"<AZURE_TENANT_ID>\";\nconst clientId = \"<AZURE_CLIENT_ID>\";\nconst clientSecret = \"<AZURE_CLIENT_SECRET>\";\n\nconst webhookData = $('Webhook').first().json.body;\nconst serviceUrl = webhookData.serviceUrl;\nconst conversationId = webhookData.conversation.id;\nconst replyText = $json.output;\n\n// 1) Token al\nconst tokenRes = await this.helpers.httpRequest({\n  method: 'POST',\n  url: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,\n  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n  body: `grant_type=client_credentials&client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}&scope=${encodeURIComponent('https://api.botframework.com/.default')}`,\n  json: false\n});\n\nconst token = tokenRes.access_token;\n\n// 2) Teams'e mesaj gönder\nconst sendUrl = serviceUrl.replace(/\\/$/, '') + `/v3/conversations/${conversationId}/activities`;\n\nconst result = await this.helpers.httpRequest({\n  method: 'POST',\n  url: sendUrl,\n  headers: {\n    'Authorization': `Bearer ${token}`,\n    'Content-Type': 'application/json'\n  },\n  body: { type: 'message', text: replyText },\n  json: true\n});\n\nreturn [{ json: { success: true, result } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1264,
+        208
+      ],
+      "id": "2195cee3-4e9a-44ca-b5bb-59792c64b451",
+      "name": "Reply to Teams",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const authHeader = $input.item.json.headers.authorization;\n\nif (!authHeader || !authHeader.startsWith('Bearer ')) {\n  throw new Error('Yetkisiz istek: Authorization header eksik');\n}\n\nconst token = authHeader.replace('Bearer ', '');\n\n// Token'ın yapısını kontrol et (basit doğrulama)\nconst parts = token.split('.');\nif (parts.length !== 3) {\n  throw new Error('Geçersiz token formatı');\n}\n\nconst payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());\n\n// Token'ın bizim bot uygulamamıza ait olduğunu doğrula\nconst expectedAudience = \"<AZURE_CLIENT_ID>\";\nif (payload.aud !== expectedAudience) {\n  throw new Error('Token bu bota ait değil');\n}\n\n// Token süresi dolmuş mu kontrol et\nconst now = Math.floor(Date.now() / 1000);\nif (payload.exp < now) {\n  throw new Error('Token süresi dolmuş');\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        432
+      ],
+      "id": "c023bc44-2638-4af5-b832-05b676cef2c9",
+      "name": "Verify Bot Token"
+    },
+    {
+      "parameters": {
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $json.id }}?fields=sheets.properties.title",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -496,
+        1104
+      ],
+      "id": "023c2f78-0e81-48d8-b7a7-16fc43ed333f",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "sheets",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        1104
+      ],
+      "id": "aae1f4ac-4f28-4586-bf78-85394ed839ec",
+      "name": "Split Out"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -48,
+        1104
+      ],
+      "id": "3f1325ca-9ab4-4521-850c-7ce1f848ea37",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=   {{ $('Webhook').first().json.body.conversation.id }}",
+        "contextWindowLength": 4
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        912,
+        752
+      ],
+      "id": "443153e5-303a-4324-89bd-577807784b37",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "619ce84c-0a50-4f88-8e55-0ce529aea1fc",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              },
+              "leftValue": "={{ $('table exists?').item.json.exists }}",
+              "rightValue": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f17aa85a-2e34-42a6-bfdc-aeb950c798e6",
+      "name": "is not in database",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        848,
+        1024
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "name": "bilgi_ara",
+        "description": "   Cihaz, IP, port, kamera, kapı, NVR gibi tüm cihaz sorularında önce bunu çağır. soru alanına kullanıcının sorusunu aynen yaz. Dönen durum: kesin, belirsiz veya yok.",
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "   {\n     \"type\": \"object\",\n     \"properties\": {\n       \"soru\": { \"type\": \"string\", \"description\": \"Kullanıcının sorusu, aynen\" }\n     },\n     \"required\": [\"soru\"]\n   }"
+      },
+      "id": "b2d1d27e-284c-416f-99b0-bfcaec616394",
+      "name": "bilgi_ara",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "position": [
+        1040,
+        752
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "name": "modbus_kontrol",
+        "description": "   SCADA cihazlarında (EKK, inverter, WAGO, CloudGate) haberleşiyor mu sorularında bunu çağır. soru alanına kullanıcının cümlesini saha adı, numara ve cihaz türüyle aynen yaz.",
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "   {\n     \"type\": \"object\",\n     \"properties\": {\n       \"soru\": { \"type\": \"string\", \"description\": \"Kullanıcının sorusu, aynen\" }\n     },\n     \"required\": [\"soru\"]\n   }"
+      },
+      "id": "208cea79-da5e-435a-baf9-ad0b08543057",
+      "name": "modbus_kontrol",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "position": [
+        1168,
+        752
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "description": "Bir cihazın (kamera, NVR, switch, sunucu, yazıcı vb.) erişilebilir olup olmadığını kontrol eder. Parametre: soru = kullanıcının cihaz sorusu (saha ve cihaz adıyla). IP ve portu kendisi seçer.",
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1296,
+        752
+      ],
+      "id": "43d0faa1-87aa-41cc-960c-dd139e9095ff",
+      "name": "cihaz_kontrol"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ŞABLON: Kural tabanlı niyet çözümleyici (kısaltılmış örnek).\n// Gerçek sürümde mesaj normalize edilir (küçük harf, Türkçe karakter, ek temizliği),\n// saha / cihaz türü / numara gibi varlıklar çıkarılır ve route değeri üretilir:\n// modbus | cihaz | ariza | deger | bos | llm\n// Burada her mesaj LLM'e (\"Niyet Anla\") yönlendirilir; kendi kurallarını ekleyebilirsin.\nconst inp = $input.first().json;\nconst body = inp.body || {};\nconst conv = (body.conversation && body.conversation.id) || 'default';\nconst raw = String(body.text || inp.chatInput || '')\n  .replace(/<at>.*?<\\/at>/gi, ' ').replace(/<[^>]+>/g, ' ')\n  .replace(/\\s+/g, ' ').trim();\n\nreturn [{ json: {\n  route: raw ? 'llm' : 'bos',\n  conv, body, raw,\n  wantInfo: false,\n  query: { soru: raw, mod: 'kontrol', tur: null, ad: '', adsiz: false, grup: null }\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -288,
+        432
+      ],
+      "name": "Router",
+      "id": "80985024-19b7-416e-8f7c-274a51fdefdc"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c_modbus",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "modbus",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "modbus"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c_cihaz",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "cihaz",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cihaz"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c_bos",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "bos",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "bos"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3c89e68d-b612-4b92-8bb6-64d1b05bfd78",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "ariza",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ariza"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5b7e32bf-e844-4a10-844a-b54529bcbe52",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "deger",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "deger"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "llm"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -80,
+        368
+      ],
+      "name": "Route Switch",
+      "id": "caab607b-9071-4912-981b-3da787d248bd"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        -240
+      ],
+      "name": "Exec modbus_kontrol",
+      "id": "6191594d-bf08-4cf6-b10a-90df968fdc8f"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        -48
+      ],
+      "name": "Exec cihaz_kontrol",
+      "id": "94681345-bc79-4840-914e-b00f490225d0"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ŞABLON: Sonuç biçimlendirici (kısaltılmış örnek).\n// Gerçek sürümde alt akışlardan gelen JSON (haberleşme, değer, arıza teşhisi)\n// kısa ve anlaşılır bir Teams mesajına çevrilir.\nconst o = $input.first().json;\nconst text = typeof o.output === 'string' ? o.output : JSON.stringify(o);\nreturn [{ json: { output: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        208
+      ],
+      "name": "Format",
+      "id": "6608f618-529b-4125-8d10-0de71dbab026"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        368,
+        128
+      ],
+      "id": "0346fde6-51af-4ce8-b980-7064106f4b0f",
+      "name": "Exec ariza_tespit"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "ALT_AKIS_ID",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        288
+      ],
+      "name": "Exec modbus_deger",
+      "id": "c82ff26f-6c31-49ad-94a3-63ee384cec97"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Sen bir SCADA/NAC botunun \"cümle anlayıcı\"sısın. Saha teknisyeninin Türkçe mesajını okur, SADECE tek bir JSON nesnesi döndürürsün. Başka hiçbir metin, açıklama ya da kod bloğu yazma. Veri uydurma, IP/numara/değer üretme.\n\nJSON alanları:\n{\"niyet\": \"...\", \"saha\": \"...\", \"cihaz_turu\": \"...\", \"inverter_no\": null, \"bilgi_alani\": null}\n\nniyet değerleri:\n- \"haberlesme\": cihaz/saha çalışıyor mu, haberleşiyor mu, cevap veriyor mu, ulaşılabiliyor mu\n- \"bilgi\": IP, statik ip, yerel ip, GSM no, SIM, MAC, seri no, marka, model, port gibi kayıtlı bilgi sorusu\n- \"ariza\": neden haberleşmiyor, sebep, arıza teşhisi, \"ne yapmalıyım\"\n- \"deger\": üretim, güç, enerji, inverter değerleri, üretim var mı\n- \"diger\": selam, teşekkür, genel IT/bilgi/nasıl yapılır soruları (VPN, yazıcı, parola, kurulum, ofis cihazı vb.) ve yukarıdakilerden hiçbiri\n\nDiğer alanlar:\n- saha: mesajdaki saha/tesis adı, yazıldığı gibi küçük harfle (örn. \"santral 1\", \"santral 2\"). Yoksa null.\n- cihaz_turu: \"ekk\", \"wago\", \"cloudgate\", \"inverter\", \"modem\", \"kamera\", \"nvr\", \"anten\" ya da null.\n- inverter_no: \"6. inverter\", \"inverter 6\" gibi ifadelerden sayı; yoksa null.\n- bilgi_alani: \"statik ip\", \"yerel ip\", \"gsm no\", \"mac\", \"seri no\", \"marka\", \"model\", \"port\" ya da null.\n- Yazım hatalarını, ekleri ve konuşma dilini anla (\"haberleşiyomu\", \"calisiyomu\", \"6. si\", \"tekrar bak\" -> haberlesme).\n- Mesaj saha adı içermiyorsa saha null bırak (bot önceki konuşmadan tamamlar).\n\nMesaj: {{ $('Router').first().json.raw }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        288,
+        512
+      ],
+      "id": "be8f5695-378a-4f39-9403-5e8d4630a1c0",
+      "name": "Niyet Anla"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "maxOutputTokens": 300,
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        288,
+        720
+      ],
+      "id": "cc71e104-63d9-4bc6-b7e1-ebfc94664feb",
+      "name": "Gemini Niyet Modeli"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gemini cevabini (sadece JSON niyet) Router ciktisi biciminde isleme sokar.\nconst sd = $getWorkflowStaticData('global');\nsd.gemlog = sd.gemlog || [];\n\nconst r0 = $('Router').first().json || {};\nconst conv = r0.conv || 'default';\nconst body = r0.body || {};\nconst raw = r0.raw || '';\n\nconst tr = s => String(s || '').replace(/İ/g, 'i').toLocaleLowerCase('tr-TR')\n  .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');\nconst nz = s => tr(s).replace(/[^a-z0-9]+/g, ' ').trim();\n\nconst metin = String(($input.first().json || {}).output || ($input.first().json || {}).text || '');\nlet j = null;\ntry {\n  const m = metin.match(/\\{[\\s\\S]*\\}/);\n  if (m) j = JSON.parse(m[0]);\n} catch (e) { j = null; }\n\nconst logla = (sonuc) => {\n  sd.gemlog.push({ ts: new Date().toISOString(), conv, soru: raw, gemini: j || metin.slice(0, 200), sonuc });\n  if (sd.gemlog.length > 200) sd.gemlog = sd.gemlog.slice(-200);\n};\n\nconst gecir = () => { logla('agent'); return [{ json: { passthrough: true } }]; };\n\nif (!j || typeof j !== 'object') return gecir();\n\nconst niyet = String(j.niyet || '');\nif (!['haberlesme', 'bilgi', 'ariza', 'deger'].includes(niyet)) return gecir();\n\nconst saha = String(j.saha || '').replace(/[^\\p{L}\\p{N}\\s_-]/gu, ' ').replace(/\\s+/g, ' ').trim();\n// Mesajda saha yoksa son konusulan sahayi kullan (30 dk)\nlet sahaF = saha;\nif (!sahaF) {\n  const st = sd.st && sd.st[conv];\n  if (st && st.son && st.son.ad && (Date.now() - (st.ts || 0) < 30 * 60 * 1000)) {\n    sahaF = String(st.son.ad)\n      .replace(/(ekk|wago\\w*|cloud ?gate\\w*|(inverter|invertor)\\w*\\s*\\d*)/g, ' ')\n      .replace(/(haberlesiyor mu|uretim\\w*|degerleri|statik ip|yerel ip|gsm no|bilgi\\w*)/g, ' ')\n      .replace(/\\s+/g, ' ').trim();\n  }\n}\nlet tur = tr(j.cihaz_turu || '').replace(/[^a-z]/g, '');\nif (tur === 'cloudgate' || tur === 'cloud') tur = 'cloudgate';\nconst no = Number(j.inverter_no) > 0 ? Math.floor(Number(j.inverter_no)) : null;\nconst alan = String(j.bilgi_alani || '').trim();\n\nconst ek = (extra) => Object.assign({ tur: null, grup: null, adsiz: false }, extra || {});\nconst cikis = (route, soru, mod, wantInfo, e) => {\n  e = ek(e);\n  const s = String(soru).replace(/\\s+/g, ' ').trim();\n  logla(route);\n  return [{ json: {\n    route, conv, body, raw, gemini: true,\n    wantInfo: !!wantInfo,\n    query: { soru: s, mod: mod || 'kontrol', tur: e.tur, ad: e.adsiz ? '' : nz(s), adsiz: e.adsiz, grup: e.grup }\n  } }];\n};\n\nconst adsiz = !sahaF;\nconst taban = sahaF || 'ad yok';\n\nif (niyet === 'haberlesme') {\n  if (tur === 'inverter') return cikis('deger', taban + ' inverter' + (no ? ' ' + no : '') + ' haberlesiyor mu', 'kontrol', false, { tur: 'inverter', grup: no ? 'haber:' + no : 'haber', adsiz });\n  if (tur === 'ekk' || tur === 'wago' || tur === 'cloudgate') return cikis('deger', taban + ' ' + tur + ' haberlesiyor mu', 'kontrol', false, { tur, grup: 'teshis', adsiz });\n  return cikis('cihaz', taban + (tur ? ' ' + tur : ''), 'kontrol', false, { tur: tur || null, adsiz });\n}\nif (niyet === 'bilgi') {\n  return cikis('cihaz', taban + (tur && tur !== 'modem' ? ' ' + tur : '') + (alan ? ' ' + alan : ''), 'bilgi', true, { tur: (tur === 'ekk' || tur === 'wago' || tur === 'cloudgate') ? tur : null, adsiz });\n}\nif (niyet === 'ariza') return cikis('ariza', taban, 'kontrol', false, { adsiz });\nif (niyet === 'deger') return cikis('deger', taban + (no ? ' inverter ' + no : '') + ' uretim', 'kontrol', false, { tur: 'inverter', grup: no ? 'ozet' : 'uretimvar', adsiz });\n\nreturn gecir();\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        576,
+        512
+      ],
+      "id": "3668d6cb-503c-4a89-b213-5b387222971f",
+      "name": "Niyet_Coz"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "743fc757-d5e3-4481-9339-923d9453e3d5",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        512
+      ],
+      "id": "c0e9a496-7a5a-452b-a01f-e09972339300",
+      "name": "Niyet var mı"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "change_this": {
+      "main": [
+        [
+          {
+            "node": "table exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create table": {
+      "main": [
+        [
+          {
+            "node": "create insertion query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "remove table": {
+      "main": [
+        [
+          {
+            "node": "create table query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "table exists?": {
+      "main": [
+        [
+          {
+            "node": "fetch sheet data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fetch sheet data": {
+      "main": [
+        [
+          {
+            "node": "is not in database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create table query": {
+      "main": [
+        [
+          {
+            "node": "create table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create insertion query": {
+      "main": [
+        [
+          {
+            "node": "perform insertion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Bot Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent With SQL Query Prompt": {
+      "main": [
+        [
+          {
+            "node": "Reply to Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        []
+      ]
+    },
+    "Reply to Teams": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Bot Token": {
+      "main": [
+        [
+          {
+            "node": "Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "change_this",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "perform insertion": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "is not in database": {
+      "main": [
+        [
+          {
+            "node": "create table query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "remove table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "bilgi_ara": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "modbus_kontrol": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "cihaz_kontrol": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router": {
+      "main": [
+        [
+          {
+            "node": "Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Switch": {
+      "main": [
+        [
+          {
+            "node": "Exec modbus_kontrol",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Exec cihaz_kontrol",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Exec ariza_tespit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Exec modbus_deger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Niyet Anla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exec modbus_kontrol": {
+      "main": [
+        [
+          {
+            "node": "Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exec cihaz_kontrol": {
+      "main": [
+        [
+          {
+            "node": "Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format": {
+      "main": [
+        [
+          {
+            "node": "Reply to Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exec ariza_tespit": {
+      "main": [
+        [
+          {
+            "node": "Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exec modbus_deger": {
+      "main": [
+        [
+          {
+            "node": "Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Niyet Modeli": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Niyet Anla",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Niyet Anla": {
+      "main": [
+        [
+          {
+            "node": "Niyet_Coz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Niyet_Coz": {
+      "main": [
+        [
+          {
+            "node": "Niyet var mı",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Niyet var mı": {
+      "main": [
+        [
+          {
+            "node": "Route Switch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent With SQL Query Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
